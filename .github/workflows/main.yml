@@ -15,30 +15,43 @@ jobs:
 
     steps:
 
+      # --------------------------------------------------
+      # 1. دریافت پروژه
+      # --------------------------------------------------
       - name: Checkout
         uses: actions/checkout@v4
 
+      # --------------------------------------------------
+      # 2. Python
+      # --------------------------------------------------
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.10"
 
+      # --------------------------------------------------
+      # 3. Java 17
+      # --------------------------------------------------
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
 
+      # --------------------------------------------------
+      # 4. ابزارهای لازم Linux
+      # --------------------------------------------------
       - name: Install system dependencies
         run: |
           sudo apt-get update
 
           sudo apt-get install -y \
             git \
+            curl \
+            wget \
             zip \
             unzip \
             openjdk-17-jdk \
-            python3-pip \
             autoconf \
             automake \
             autopoint \
@@ -54,11 +67,106 @@ jobs:
             libffi-dev \
             libssl-dev
 
+      # --------------------------------------------------
+      # 5. نصب Buildozer
+      # --------------------------------------------------
       - name: Install Buildozer
         run: |
           python -m pip install --upgrade pip setuptools
-          python -m pip install buildozer
+          python -m pip install "buildozer==1.6.0"
           python -m pip install "cython==0.29.34"
+
+      # --------------------------------------------------
+      # 6. نصب رسمی Android Command Line Tools
+      # --------------------------------------------------
+      - name: Install Android Command Line Tools
+        run: |
+          export ANDROID_SDK_ROOT="$HOME/.buildozer/android/platform/android-sdk"
+          export ANDROID_HOME="$ANDROID_SDK_ROOT"
+
+          mkdir -p "$ANDROID_SDK_ROOT/cmdline-tools"
+
+          cd /tmp
+
+          wget -q \
+            https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip \
+            -O commandlinetools.zip
+
+          unzip -q commandlinetools.zip
+
+          mkdir -p "$ANDROID_SDK_ROOT/cmdline-tools/latest"
+
+          cp -r cmdline-tools/* \
+            "$ANDROID_SDK_ROOT/cmdline-tools/latest/"
+
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
+
+          echo "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$ANDROID_SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+
+          echo "Checking sdkmanager..."
+          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --version
+
+      # --------------------------------------------------
+      # 7. نصب دقیق SDK و Build Tools
+      # --------------------------------------------------
+      - name: Install Android SDK packages
+        run: |
+          export ANDROID_SDK_ROOT="$HOME/.buildozer/android/platform/android-sdk"
+
+          SDKMANAGER="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+
+          yes | "$SDKMANAGER" --licenses || true
+
+          "$SDKMANAGER" \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "ndk;28.2.13676358"
+
+          echo "======================================"
+          echo "INSTALLED BUILD TOOLS"
+          echo "======================================"
+
+          ls -la "$ANDROID_SDK_ROOT/build-tools"
+
+          echo "======================================"
+          echo "INSTALLED PLATFORMS"
+          echo "======================================"
+
+          ls -la "$ANDROID_SDK_ROOT/platforms"
+
+          echo "======================================"
+          echo "INSTALLED NDK"
+          echo "======================================"
+
+          ls -la "$ANDROID_SDK_ROOT/ndk"
+
+      # --------------------------------------------------
+      # 8. سازگاری با مسیر قدیمی Buildozer
+      # --------------------------------------------------
+      - name: Prepare SDK compatibility path
+        run: |
+          export ANDROID_SDK_ROOT="$HOME/.buildozer/android/platform/android-sdk"
+
+          mkdir -p "$ANDROID_SDK_ROOT/tools/bin"
+
+          ln -sf \
+            "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" \
+            "$ANDROID_SDK_ROOT/tools/bin/sdkmanager"
+
+          ln -sf \
+            "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/avdmanager" \
+            "$ANDROID_SDK_ROOT/tools/bin/avdmanager"
+
+          echo "Checking compatibility sdkmanager..."
+
+          "$ANDROID_SDK_ROOT/tools/bin/sdkmanager" --version
+
+      # --------------------------------------------------
+      # 9. ساخت buildozer.spec تمیز
+      # --------------------------------------------------
       - name: Create clean buildozer.spec
         run: |
           rm -f buildozer.spec
@@ -82,7 +190,10 @@ jobs:
 
           android.api = 35
           android.minapi = 23
+
           android.ndk = 28c
+          android.build_tools_version = 35.0.0
+
           android.accept_sdk_license = True
 
           p4a.bootstrap = sdl2
@@ -93,46 +204,64 @@ jobs:
           warn_on_root = 1
           EOF
 
-      - name: Show configuration
+      # --------------------------------------------------
+      # 10. بررسی نهایی محیط
+      # --------------------------------------------------
+      - name: Verify build environment
         run: |
-          echo "================================"
-          echo "BUILD CONFIGURATION"
-          echo "================================"
-          cat buildozer.spec
-          echo "================================"
+          echo "======================================"
+          echo "PYTHON"
+          echo "======================================"
           python --version
+
+          echo "======================================"
+          echo "JAVA"
+          echo "======================================"
           java -version
+
+          echo "======================================"
+          echo "BUILDOZER"
+          echo "======================================"
           buildozer --version
-      - name: Prepare Android SDK
-        run: |
-          export ANDROID_SDK_ROOT="$HOME/.buildozer/android/platform/android-sdk"
-          export ANDROID_HOME="$ANDROID_SDK_ROOT"
 
-          mkdir -p "$ANDROID_SDK_ROOT"
+          echo "======================================"
+          echo "SDK"
+          echo "======================================"
+          echo "$ANDROID_SDK_ROOT"
 
-          yes | sdkmanager --sdk_root="$ANDROID_SDK_ROOT" --licenses || true
-
-          sdkmanager --sdk_root="$ANDROID_SDK_ROOT" \
-            "platform-tools" \
-            "platforms;android-35" \
-            "build-tools;35.0.0"
-
-          mkdir -p "$ANDROID_SDK_ROOT/tools/bin"
-
-          ln -sf "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" \
-            "$ANDROID_SDK_ROOT/tools/bin/sdkmanager"
-
-          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
-          echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
-          echo "$ANDROID_SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
-          echo "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
-
-          echo "Installed Build Tools:"
+          echo "======================================"
+          echo "BUILD TOOLS"
+          echo "======================================"
           ls -la "$ANDROID_SDK_ROOT/build-tools"
+
+          echo "======================================"
+          echo "BUILD CONFIG"
+          echo "======================================"
+          cat buildozer.spec
+
+      # --------------------------------------------------
+      # 11. پاک کردن build قبلی
+      # --------------------------------------------------
+      - name: Clean Buildozer
+        run: |
+          rm -rf .buildozer
+          rm -rf bin
+
+          mkdir -p .buildozer/android/platform
+
+          cp -r "$ANDROID_SDK_ROOT" \
+            ".buildozer/android/platform/android-sdk"
+
+      # --------------------------------------------------
+      # 12. ساخت APK
+      # --------------------------------------------------
       - name: Build APK
         run: |
           buildozer -v android debug
 
+      # --------------------------------------------------
+      # 13. آپلود APK
+      # --------------------------------------------------
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
