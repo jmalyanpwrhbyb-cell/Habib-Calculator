@@ -39,7 +39,7 @@ jobs:
           python3 -m pip install --upgrade pip
           python3 -m pip install buildozer cython
 
-      - name: Prepare Buildozer
+      - name: Create buildozer.spec
         run: |
           if [ ! -f buildozer.spec ]; then
             buildozer init
@@ -55,22 +55,40 @@ jobs:
           sed -i 's/^orientation = .*/orientation = portrait/' buildozer.spec
           sed -i 's/^fullscreen = .*/fullscreen = 0/' buildozer.spec
 
-          echo "android.api = 35" >> buildozer.spec
-          echo "android.minapi = 23" >> buildozer.spec
-          echo "android.ndk = 27c" >> buildozer.spec
-          echo "android.accept_sdk_license = True" >> buildozer.spec
+          if grep -q '^# *android.api' buildozer.spec; then
+            sed -i 's/^# *android.api.*/android.api = 35/' buildozer.spec
+          elif grep -q '^android.api' buildozer.spec; then
+            sed -i 's/^android.api.*/android.api = 35/' buildozer.spec
+          else
+            echo 'android.api = 35' >> buildozer.spec
+          fi
 
-      - name: Prepare Android SDK
-        run: |
-          export ANDROID_SDK_ROOT="$HOME/.buildozer/android/platform/android-sdk"
+          if grep -q '^# *android.minapi' buildozer.spec; then
+            sed -i 's/^# *android.minapi.*/android.minapi = 23/' buildozer.spec
+          elif grep -q '^android.minapi' buildozer.spec; then
+            sed -i 's/^android.minapi.*/android.minapi = 23/' buildozer.spec
+          else
+            echo 'android.minapi = 23' >> buildozer.spec
+          fi
 
-          mkdir -p "$ANDROID_SDK_ROOT"
+          if grep -q '^# *android.ndk' buildozer.spec; then
+            sed -i 's/^# *android.ndk.*/android.ndk = 27c/' buildozer.spec
+          elif grep -q '^android.ndk' buildozer.spec; then
+            sed -i 's/^android.ndk.*/android.ndk = 27c/' buildozer.spec
+          else
+            echo 'android.ndk = 27c' >> buildozer.spec
+          fi
 
-          yes | "$ANDROID_SDK_ROOT/tools/bin/sdkmanager" \
-            --sdk_root="$ANDROID_SDK_ROOT" \
-            "platform-tools" \
-            "platforms;android-35" \
-            "build-tools;35.0.0"
+          if grep -q '^# *android.accept_sdk_license' buildozer.spec; then
+            sed -i 's/^# *android.accept_sdk_license.*/android.accept_sdk_license = True/' buildozer.spec
+          elif grep -q '^android.accept_sdk_license' buildozer.spec; then
+            sed -i 's/^android.accept_sdk_license.*/android.accept_sdk_license = True/' buildozer.spec
+          else
+            echo 'android.accept_sdk_license = True' >> buildozer.spec
+          fi
+
+          echo "===== BUILDZOER SPEC ====="
+          cat buildozer.spec
 
       - name: Build APK
         run: |
@@ -81,3 +99,4 @@ jobs:
         with:
           name: Habib-Calculator-APK
           path: bin/*.apk
+          if-no-files-found: error
