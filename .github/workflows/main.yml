@@ -6,6 +6,9 @@ on:
     branches:
       - main
 
+env:
+  PYTHONFORANDROID_PREREQUISITES_INSTALL_INTERACTIVE: "0"
+
 jobs:
   build:
     runs-on: ubuntu-22.04
@@ -14,15 +17,19 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install system dependencies
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Linux dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y \
             git \
             zip \
             unzip \
-            openjdk-17-jdk \
-            python3-pip \
             autoconf \
             automake \
             libtool \
@@ -32,67 +39,45 @@ jobs:
             libncursesw5-dev \
             cmake \
             libffi-dev \
-            libssl-dev
-
-      - name: Install Buildozer
-        run: |
-          python3 -m pip install --upgrade pip
-          python3 -m pip install buildozer cython
+            libssl-dev \
+            libltdl-dev
 
       - name: Create buildozer.spec
         run: |
-          if [ ! -f buildozer.spec ]; then
-            buildozer init
-          fi
+          cat > buildozer.spec <<'EOF'
+          [app]
 
-      - name: Configure Buildozer
-        run: |
-          sed -i 's/^title = .*/title = Habib Calculator/' buildozer.spec
-          sed -i 's/^package.name = .*/package.name = habibcalculator/' buildozer.spec
-          sed -i 's/^package.domain = .*/package.domain = org.habib/' buildozer.spec
-          sed -i 's/^source.include_exts = .*/source.include_exts = py,png,jpg,jpeg,kv,wav,mp3,ttf,atlas/' buildozer.spec
-          sed -i 's/^requirements = .*/requirements = python3,kivy/' buildozer.spec
-          sed -i 's/^orientation = .*/orientation = portrait/' buildozer.spec
-          sed -i 's/^fullscreen = .*/fullscreen = 0/' buildozer.spec
+          title = Habib Calculator
+          package.name = habibcalculator
+          package.domain = org.habib
 
-          if grep -q '^# *android.api' buildozer.spec; then
-            sed -i 's/^# *android.api.*/android.api = 35/' buildozer.spec
-          elif grep -q '^android.api' buildozer.spec; then
-            sed -i 's/^android.api.*/android.api = 35/' buildozer.spec
-          else
-            echo 'android.api = 35' >> buildozer.spec
-          fi
+          source.dir = .
+          source.include_exts = py,png,jpg,jpeg,kv,wav,mp3,ttf,atlas
 
-          if grep -q '^# *android.minapi' buildozer.spec; then
-            sed -i 's/^# *android.minapi.*/android.minapi = 23/' buildozer.spec
-          elif grep -q '^android.minapi' buildozer.spec; then
-            sed -i 's/^android.minapi.*/android.minapi = 23/' buildozer.spec
-          else
-            echo 'android.minapi = 23' >> buildozer.spec
-          fi
+          version = 1.0
 
-          if grep -q '^# *android.ndk' buildozer.spec; then
-            sed -i 's/^# *android.ndk.*/android.ndk = 27c/' buildozer.spec
-          elif grep -q '^android.ndk' buildozer.spec; then
-            sed -i 's/^android.ndk.*/android.ndk = 27c/' buildozer.spec
-          else
-            echo 'android.ndk = 27c' >> buildozer.spec
-          fi
+          requirements = python3,kivy
 
-          if grep -q '^# *android.accept_sdk_license' buildozer.spec; then
-            sed -i 's/^# *android.accept_sdk_license.*/android.accept_sdk_license = True/' buildozer.spec
-          elif grep -q '^android.accept_sdk_license' buildozer.spec; then
-            sed -i 's/^android.accept_sdk_license.*/android.accept_sdk_license = True/' buildozer.spec
-          else
-            echo 'android.accept_sdk_license = True' >> buildozer.spec
-          fi
+          orientation = portrait
+          fullscreen = 0
 
-          echo "===== BUILDZOER SPEC ====="
-          cat buildozer.spec
+          android.api = 35
+          android.minapi = 23
+          android.accept_sdk_license = True
+
+          p4a.bootstrap = sdl2
+
+          [buildozer]
+
+          log_level = 2
+          warn_on_root = 1
+          EOF
 
       - name: Build APK
-        run: |
-          buildozer -v android debug
+        uses: ArtemSBulgakov/buildozer-action@v1
+        with:
+          command: android debug
+          buildozer_version: master
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
