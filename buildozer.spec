@@ -1,0 +1,22 @@
+[app]
+title = Habib Calculator
+package.name = habibcalc
+package.domain = org.habib
+source.dir = .
+source.include_exts = py,png,jpg,kv,atlas
+version = 0.1
+requirements = python3,kivy,openssl
+orientation = portrait
+osx.python_version = 3
+osx.kivy_version = 2.1.0
+osx.architectures = x86_64
+android.accept_sdk_license = True
+android.api = 33
+android.minapi = 21
+android.ndk = 25b
+android.allow_backup = True
+android.features = jni
+android.keywords = calculator, habib, tool
+android.skip_update = True
+android.use_strcmp = True
+android.entrypoint = main
