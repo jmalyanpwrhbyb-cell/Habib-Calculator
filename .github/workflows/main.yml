@@ -53,6 +53,15 @@ jobs:
             sed -i 's/^# android.ndk = .*/android.ndk = 25b/' buildozer.spec
           fi
 
+      - name: Pre-install Android SDK components (Fix AIDL)
+        run: |
+          # اجبار به ساخت پوشه buildozer و دانلود ابزارها قبل از buildozer
+          buildozer -v android debug || true
+          SDK_DIR="$HOME/.buildozer/android/platform/android-sdk"
+          if [ -d "$SDK_DIR" ]; then
+            yes | "$SDK_DIR"/cmdline-tools/*/bin/sdkmanager --sdk_root="$SDK_DIR" "platforms;android-33" "build-tools;33.0.1" "platform-tools" || true
+          fi
+
       - name: Build with Buildozer
         run: buildozer -v android debug
 
@@ -61,4 +70,5 @@ jobs:
         with:
           name: habib-calculator-apk
           path: bin/*.apk
+          
           
