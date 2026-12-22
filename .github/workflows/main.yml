@@ -39,7 +39,7 @@ jobs:
           python3 -m pip install --upgrade pip
           python3 -m pip install buildozer cython
 
-      - name: Create buildozer.spec
+      - name: Prepare Buildozer
         run: |
           if [ ! -f buildozer.spec ]; then
             buildozer init
@@ -54,6 +54,23 @@ jobs:
           sed -i 's/^requirements = .*/requirements = python3,kivy/' buildozer.spec
           sed -i 's/^orientation = .*/orientation = portrait/' buildozer.spec
           sed -i 's/^fullscreen = .*/fullscreen = 0/' buildozer.spec
+
+          echo "android.api = 35" >> buildozer.spec
+          echo "android.minapi = 23" >> buildozer.spec
+          echo "android.ndk = 27c" >> buildozer.spec
+          echo "android.accept_sdk_license = True" >> buildozer.spec
+
+      - name: Prepare Android SDK
+        run: |
+          export ANDROID_SDK_ROOT="$HOME/.buildozer/android/platform/android-sdk"
+
+          mkdir -p "$ANDROID_SDK_ROOT"
+
+          yes | "$ANDROID_SDK_ROOT/tools/bin/sdkmanager" \
+            --sdk_root="$ANDROID_SDK_ROOT" \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
 
       - name: Build APK
         run: |
