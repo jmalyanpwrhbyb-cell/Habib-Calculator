@@ -83,28 +83,46 @@ jobs:
           echo "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
           echo "$ANDROID_SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
 
+          echo "Testing modern sdkmanager..."
           "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --version
 
-      - name: Make SDK compatible with Buildozer 1.6.0
+      - name: Create Buildozer SDK compatibility path
         run: |
-          mkdir -p "$ANDROID_SDK_ROOT/tools"
+          rm -rf "$ANDROID_SDK_ROOT/tools"
 
-          ln -sfn \
-            "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin" \
-            "$ANDROID_SDK_ROOT/tools/bin"
+          ln -s \
+            "$ANDROID_SDK_ROOT/cmdline-tools/latest" \
+            "$ANDROID_SDK_ROOT/tools"
 
+          echo "Checking Buildozer SDK layout..."
+
+          test -d "$ANDROID_SDK_ROOT/tools"
+          test -d "$ANDROID_SDK_ROOT/tools/bin"
+          test -d "$ANDROID_SDK_ROOT/tools/lib"
           test -x "$ANDROID_SDK_ROOT/tools/bin/sdkmanager"
 
-          echo "Buildozer sdkmanager path:"
-          ls -l "$ANDROID_SDK_ROOT/tools/bin/sdkmanager"
+          echo "tools:"
+          ls -la "$ANDROID_SDK_ROOT/tools"
+
+          echo "tools/bin:"
+          ls -la "$ANDROID_SDK_ROOT/tools/bin"
+
+          echo "tools/lib:"
+          ls -la "$ANDROID_SDK_ROOT/tools/lib" | head -30
+
+          echo "Testing Buildozer sdkmanager path..."
+          "$ANDROID_SDK_ROOT/tools/bin/sdkmanager" --version
 
       - name: Install exact Android packages
         run: |
           SDKMANAGER="$ANDROID_SDK_ROOT/tools/bin/sdkmanager"
 
+          echo "Accepting Android SDK licenses..."
           yes | "$SDKMANAGER" \
             --sdk_root="$ANDROID_SDK_ROOT" \
             --licenses || true
+
+          echo "Installing required Android packages..."
 
           "$SDKMANAGER" \
             --sdk_root="$ANDROID_SDK_ROOT" \
@@ -113,17 +131,25 @@ jobs:
             "build-tools;35.0.0" \
             "ndk;28.2.13676358"
 
+          echo "Checking installed packages..."
+
+          test -d \
+            "$ANDROID_SDK_ROOT/platforms/android-35"
+
+          test -d \
+            "$ANDROID_SDK_ROOT/build-tools/35.0.0"
+
+          test -d \
+            "$ANDROID_SDK_ROOT/ndk/28.2.13676358"
+
           test -x \
-            "$ANDROID_SDK_ROOT/build-tools/35.0.0/aidl"
+            "$ANDROID_SDK_ROOT/platform-tools/adb"
 
           test -x \
             "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt"
 
           test -x \
-            "$ANDROID_SDK_ROOT/platform-tools/adb"
-
-          test -d \
-            "$ANDROID_SDK_ROOT/platforms/android-35"
+            "$ANDROID_SDK_ROOT/build-tools/35.0.0/aidl"
 
           test -f \
             "$ANDROID_SDK_ROOT/ndk/28.2.13676358/source.properties"
@@ -162,7 +188,6 @@ jobs:
           android.accept_sdk_license = True
 
           p4a.bootstrap = sdl2
-          p4a.branch = master
 
           [buildozer]
 
@@ -170,7 +195,7 @@ jobs:
           warn_on_root = 1
           EOF
 
-      - name: Verify everything before APK build
+      - name: Verify environment
         run: |
           echo "========================================"
           echo "PYTHON"
@@ -188,7 +213,7 @@ jobs:
           buildozer --version
 
           echo "========================================"
-          echo "SDK"
+          echo "ANDROID SDK"
           echo "========================================"
           echo "$ANDROID_SDK_ROOT"
 
@@ -198,19 +223,24 @@ jobs:
           "$ANDROID_SDK_ROOT/tools/bin/sdkmanager" --version
 
           echo "========================================"
-          echo "BUILD TOOLS 35.0.0"
+          echo "BUILD TOOLS"
           echo "========================================"
-          ls -la "$ANDROID_SDK_ROOT/build-tools/35.0.0"
+          ls -la \
+            "$ANDROID_SDK_ROOT/build-tools/35.0.0"
 
           echo "========================================"
           echo "AIDL"
           echo "========================================"
-          "$ANDROID_SDK_ROOT/build-tools/35.0.0/aidl" || true
+          test -x \
+            "$ANDROID_SDK_ROOT/build-tools/35.0.0/aidl"
+
+          echo "AIDL exists."
 
           echo "========================================"
           echo "NDK"
           echo "========================================"
-          ls -la "$ANDROID_SDK_ROOT/ndk/28.2.13676358"
+          ls -la \
+            "$ANDROID_SDK_ROOT/ndk/28.2.13676358"
 
           echo "========================================"
           echo "BUILDOZER SPEC"
