@@ -251,27 +251,22 @@ jobs:
 
       - name: Build APK
         run: |
-          set -o pipefail
+          buildozer -v android debug > build.log 2>&1
+          BUILD_EXIT_CODE=$?
 
-          buildozer -v android debug 2>&1 | tee build.log
-
-      - name: Show important build errors
-        if: failure()
-        run: |
+          echo ""
           echo "========================================"
-          echo "LAST 250 LINES"
+          echo "LAST 200 LINES OF BUILD LOG"
           echo "========================================"
 
-          tail -n 250 build.log || true
+          tail -n 200 build.log
 
+          echo ""
           echo "========================================"
-          echo "ERROR / TRACEBACK LINES"
+          echo "BUILD EXIT CODE: $BUILD_EXIT_CODE"
           echo "========================================"
 
-          grep -n -E \
-            "ERROR:|Error:|error:|Traceback|Exception|FAILED|failed|not a supported wheel|Command failed" \
-            build.log \
-            | tail -n 100 || true
+          exit $BUILD_EXIT_CODE
 
       - name: Upload full build log
         if: always()
