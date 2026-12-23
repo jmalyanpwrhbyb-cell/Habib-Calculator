@@ -21,7 +21,6 @@ jobs:
           echo "        DOWNLOADING EXISTING APK ARTIFACT"
           echo "============================================================"
 
-          echo "Repository: $GITHUB_REPOSITORY"
           echo "Artifact ID: 17684692802"
           echo ""
 
@@ -34,7 +33,7 @@ jobs:
             -o artifact.zip
 
           echo ""
-          echo "Artifact downloaded."
+          echo "Artifact downloaded successfully."
           ls -lh artifact.zip
 
       - name: Extract artifact
@@ -49,10 +48,10 @@ jobs:
           unzip -q artifact.zip -d artifact_contents
 
           echo ""
-          echo "Files inside artifact:"
+          echo "Files found:"
           find artifact_contents -type f -printf '%p\n'
 
-      - name: Inspect APK
+      - name: Inspect APK contents
         run: |
           set -e
 
@@ -68,13 +67,11 @@ jobs:
           echo "============================================================"
 
           echo "APK: $APK"
-          echo ""
-
           ls -lh "$APK"
 
           echo ""
           echo "============================================================"
-          echo "             APK CONTENT ANALYSIS"
+          echo "              TOP 50 LARGEST FILES IN APK"
           echo "============================================================"
 
           python3 - "$APK" <<'PY'
@@ -84,7 +81,6 @@ jobs:
 
           apk = Path(sys.argv[1])
 
-          print(f"APK file: {apk}")
           print(f"APK size: {apk.stat().st_size:,} bytes")
           print()
 
@@ -92,61 +88,38 @@ jobs:
               files = []
 
               for info in z.infolist():
-                  if info.is_dir():
-                      continue
+                  if not info.is_dir():
+                      files.append(
+                          (
+                              info.file_size,
+                              info.compress_size,
+                              info.filename
+                          )
+                      )
 
-                  files.append({
-                      "name": info.filename,
-                      "size": info.file_size,
-                      "compressed": info.compress_size
-                  })
+          files.sort(reverse=True)
 
-          files.sort(key=lambda x: x["size"], reverse=True)
-
-          print("============================================================")
-          print("              TOP 50 LARGEST FILES IN APK")
-          print("============================================================")
-
-          for i, f in enumerate(files[:50], 1):
+          for i, (size, compressed, name) in enumerate(files[:50], 1):
               print(
                   f"{i:02d}. "
-                  f"{f['size'] / 1024 / 1024:10.2f} MB  "
-                  f"(compressed {f['compressed'] / 1024 / 1024:8.2f} MB)  "
-                  f"{f['name']}"
+                  f"{size / 1024 / 1024:10.2f} MB  "
+                  f"{name}"
               )
 
           print()
           print("============================================================")
-          print("                 APK SUMMARY")
+          print("                 LARGE FILES OVER 10 MB")
           print("============================================================")
 
-          total_uncompressed = sum(f["size"] for f in files)
-          total_compressed = sum(f["compressed"] for f in files)
-
-          print(f"Number of files: {len(files)}")
-          print(
-              f"Total uncompressed contents: "
-              f"{total_uncompressed / 1024 / 1024:.2f} MB"
-          )
-          print(
-              f"Total compressed contents: "
-              f"{total_compressed / 1024 / 1024:.2f} MB"
-          )
-
-          print()
-          print("============================================================")
-          print("                IMPORTANT LARGE FILES")
-          print("============================================================")
-
-          for f in files:
-              if f["size"] >= 10 * 1024 * 1024:
+          for size, compressed, name in files:
+              if size >= 10 * 1024 * 1024:
                   print(
-                      f"{f['size'] / 1024 / 1024:10.2f} MB  "
-                      f"{f['name']}"
+                      f"{size / 1024 / 1024:10.2f} MB  "
+                      f"{name}"
                   )
           PY
 
-      - name: Check native libraries
+      - name: Inspect native libraries
         run: |
           APK=$(find artifact_contents -type f -name "*.apk" | head -n 1)
 
@@ -162,38 +135,37 @@ jobs:
           apk = sys.argv[1]
 
           with zipfile.ZipFile(apk, "r") as z:
-              libs = []
+              libs = [
+                  x for x in z.infolist()
+                  if "/lib/" in x.filename and x.filename.endswith(".so")
+              ]
 
-              for info in z.infolist():
-                  if "/lib/" in info.filename and info.filename.endswith(".so"):
-                      libs.append(info)
+          libs.sort(key=lambda x: x.file_size, reverse=True)
 
-              libs.sort(key=lambda x: x.file_size, reverse=True)
-
-              if not libs:
-                  print("No native .so libraries found.")
-              else:
-                  for info in libs:
-                      print(
-                          f"{info.file_size / 1024 / 1024:8.2f} MB  "
-                          f"{info.filename}"
-                      )
+          if not libs:
+              print("No native libraries found.")
+          else:
+              for x in libs:
+                  print(
+                      f"{x.file_size / 1024 / 1024:8.2f} MB  "
+                      f"{x.filename}"
+                  )
           PY
 
-      - name: Check APK architecture folders
+      - name: Inspect APK architectures
         run: |
           APK=$(find artifact_contents -type f -name "*.apk" | head -n 1)
 
           echo ""
           echo "============================================================"
-          echo "                    APK ARCHITECTURES"
+          echo "                    ARCHITECTURES"
           echo "============================================================"
 
-          unzip -l "$APK" | grep -E "lib/(arm64-v8a|armeabi-v7a|x86|x86_64)/" \
-            | sed -E 's/.*lib\/([^/]+)\/.*/\1/' \
+          unzip -l "$APK" \
+            | grep -Eo 'lib/(arm64-v8a|armeabi-v7a|x86_64|x86)/' \
             | sort -u || true
 
           echo ""
           echo "============================================================"
-          echo "                    INSPECTION DONE"
+          echo "                 INSPECTION COMPLETE"
           echo "============================================================"
