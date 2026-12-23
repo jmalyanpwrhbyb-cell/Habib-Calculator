@@ -16,38 +16,32 @@ jobs:
     runs-on: ubuntu-22.04
 
     steps:
-
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Python 3.10
+      - name: Setup Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.10"
+          python-version: "3.12.9"
 
-      - name: Setup Java 17
+      - name: Setup Java
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
+          cache: pip
 
-      - name: Install Linux dependencies
+      - name: Install system dependencies
         run: |
           sudo apt-get update
-
           sudo apt-get install -y \
             git \
-            curl \
-            wget \
             zip \
             unzip \
-            ant \
+            openjdk-17-jdk \
             autoconf \
             automake \
-            autopoint \
-            gettext \
             libtool \
-            libltdl-dev \
             pkg-config \
             zlib1g-dev \
             libncurses5-dev \
@@ -55,104 +49,62 @@ jobs:
             libtinfo5 \
             cmake \
             libffi-dev \
-            libssl-dev \
-            make \
-            gcc \
-            g++
+            libssl-dev
 
       - name: Install Buildozer
         run: |
-          python -m pip install --upgrade "pip<26.0"
+          python -m pip install --upgrade pip
+          python -m pip install buildozer==1.6.0
+          python -m pip install cython==0.29.34
 
-          python -m pip install \
-            "buildozer==1.6.0" \
-            "cython==0.29.34"
-
-          python -m pip install "pip==25.3"
-
-          echo "===== HOST PYTHON ====="
-          python --version
-
-          echo "===== PIP ====="
-          python -m pip --version
-
-          echo "===== BUILDOZER ====="
-          buildozer --version
-
-      - name: Create pip constraint
-        run: |
-          cat > "$GITHUB_WORKSPACE/pip-constraints.txt" <<'EOF'
-          pip==25.3
-          EOF
-
-          echo "PIP_CONSTRAINT=$GITHUB_WORKSPACE/pip-constraints.txt" >> "$GITHUB_ENV"
-
-      - name: Install Android Command Line Tools
+      - name: Install Android command line tools
         run: |
           mkdir -p "$ANDROID_SDK_ROOT/cmdline-tools"
 
           cd /tmp
 
           wget -q \
-            "https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip" \
-            -O android-tools.zip
+            https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip \
+            -O commandlinetools.zip
 
-          unzip -q android-tools.zip
+          unzip -q commandlinetools.zip
 
-          mkdir -p "$ANDROID_SDK_ROOT/cmdline-tools/latest"
+          mv cmdline-tools "$ANDROID_SDK_ROOT/cmdline-tools/latest"
 
-          cp -R cmdline-tools/. \
-            "$ANDROID_SDK_ROOT/cmdline-tools/latest/"
-
-          echo "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
-          echo "$ANDROID_SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
-
-          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --version
-
-      - name: Create Buildozer SDK compatibility path
-        run: |
-          rm -rf "$ANDROID_SDK_ROOT/tools"
-
-          ln -s \
+          ln -sfn \
             "$ANDROID_SDK_ROOT/cmdline-tools/latest" \
             "$ANDROID_SDK_ROOT/tools"
 
-          test -d "$ANDROID_SDK_ROOT/tools/bin"
-          test -d "$ANDROID_SDK_ROOT/tools/lib"
-          test -x "$ANDROID_SDK_ROOT/tools/bin/sdkmanager"
-
-          "$ANDROID_SDK_ROOT/tools/bin/sdkmanager" --version
-
-      - name: Install exact Android packages
+      - name: Install Android SDK packages
         run: |
-          SDKMANAGER="$ANDROID_SDK_ROOT/tools/bin/sdkmanager"
+          yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
 
-          yes | "$SDKMANAGER" \
-            --sdk_root="$ANDROID_SDK_ROOT" \
-            --licenses || true
-
-          "$SDKMANAGER" \
-            --sdk_root="$ANDROID_SDK_ROOT" \
+          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" \
             "platform-tools" \
             "platforms;android-35" \
             "build-tools;35.0.0" \
             "ndk;28.2.13676358"
 
-          test -d "$ANDROID_SDK_ROOT/platforms/android-35"
-          test -d "$ANDROID_SDK_ROOT/build-tools/35.0.0"
+      - name: Verify Android environment
+        run: |
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+          echo "ANDROID_HOME=$ANDROID_HOME"
+
+          java -version
+          python --version
+
+          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --version
+
+          test -f "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt"
+          test -f "$ANDROID_SDK_ROOT/build-tools/35.0.0/aidl"
+          test -f "$ANDROID_SDK_ROOT/platform-tools/adb"
+
           test -d "$ANDROID_SDK_ROOT/ndk/28.2.13676358"
 
-          test -x "$ANDROID_SDK_ROOT/platform-tools/adb"
-          test -x "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt"
-          test -x "$ANDROID_SDK_ROOT/build-tools/35.0.0/aidl"
-
-          test -f \
-            "$ANDROID_SDK_ROOT/ndk/28.2.13676358/source.properties"
+          echo "Android SDK/NDK verification successful."
 
       - name: Create buildozer.spec
         run: |
-          rm -f buildozer.spec
-
           cat > buildozer.spec <<EOF
           [app]
 
@@ -165,106 +117,48 @@ jobs:
 
           version = 1.0
 
-          requirements = python3==3.12.9,hostpython3==3.12.9,kivy==2.3.2
+          requirements = python3,kivy==2.3.2
 
           orientation = portrait
           fullscreen = 0
 
           android.api = 35
           android.minapi = 24
-
           android.ndk = 28c
+
           android.sdk_path = $ANDROID_SDK_ROOT
           android.ndk_path = $ANDROID_SDK_ROOT/ndk/28.2.13676358
 
           android.skip_update = True
           android.accept_sdk_license = True
 
-          android.archs = arm64-v8a,armeabi-v7a
-
           p4a.bootstrap = sdl2
           p4a.branch = master
-
-          [buildozer]
-
-          log_level = 2
-          warn_on_root = 1
           EOF
 
-      - name: Verify environment
-        run: |
-          echo "========================================"
-          echo "HOST PYTHON"
-          echo "========================================"
-          python --version
-          python -m pip --version
-
-          echo "========================================"
-          echo "JAVA"
-          echo "========================================"
-          java -version
-
-          echo "========================================"
-          echo "BUILDOZER"
-          echo "========================================"
-          buildozer --version
-
-          echo "========================================"
-          echo "PIP CONSTRAINT"
-          echo "========================================"
-          cat "$PIP_CONSTRAINT"
-
-          echo "========================================"
-          echo "ANDROID SDK"
-          echo "========================================"
-          echo "$ANDROID_SDK_ROOT"
-
-          "$ANDROID_SDK_ROOT/tools/bin/sdkmanager" --version
-
-          echo "========================================"
-          echo "BUILD TOOLS"
-          echo "========================================"
-
-          test -x "$ANDROID_SDK_ROOT/build-tools/35.0.0/aidl"
-
-          echo "AIDL OK"
-
-          echo "========================================"
-          echo "NDK"
-          echo "========================================"
-
-          test -f \
-            "$ANDROID_SDK_ROOT/ndk/28.2.13676358/source.properties"
-
-          echo "NDK OK"
-
-          echo "========================================"
-          echo "BUILDOZER SPEC"
-          echo "========================================"
-
-          cat buildozer.spec
-
-      - name: Clean old Buildozer cache
+      - name: Clean previous Buildozer files
         run: |
           rm -rf .buildozer
           rm -rf ~/.buildozer
 
       - name: Build APK
         run: |
+          set +e
+
           buildozer -v android debug > build.log 2>&1
           BUILD_EXIT_CODE=$?
 
           echo ""
-          echo "========================================"
-          echo "LAST 200 LINES OF BUILD LOG"
-          echo "========================================"
+          echo "============================================================"
+          echo "              LAST 200 LINES OF BUILD LOG"
+          echo "============================================================"
 
           tail -n 200 build.log
 
           echo ""
-          echo "========================================"
-          echo "BUILD EXIT CODE: $BUILD_EXIT_CODE"
-          echo "========================================"
+          echo "============================================================"
+          echo "                 BUILD EXIT CODE: $BUILD_EXIT_CODE"
+          echo "============================================================"
 
           exit $BUILD_EXIT_CODE
 
@@ -272,7 +166,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Habib-Calculator-Build-Log
+          name: build-log
           path: build.log
           if-no-files-found: ignore
 
@@ -280,6 +174,6 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: Habib-Calculator-APK
+          name: habib-calculator-apk
           path: bin/*.apk
           if-no-files-found: error
