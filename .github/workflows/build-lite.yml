@@ -1,212 +1,199 @@
-name: Build Android APK - Lite
+name: Inspect Existing APK
 
 on:
   workflow_dispatch:
 
-env:
-  ANDROID_SDK_ROOT: ${{ github.workspace }}/android-sdk
-  ANDROID_HOME: ${{ github.workspace }}/android-sdk
-  PYTHONFORANDROID_PREREQUISITES_INSTALL_INTERACTIVE: "0"
+permissions:
+  actions: read
 
 jobs:
-  build:
+  inspect:
     runs-on: ubuntu-22.04
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12.9"
-
-      - name: Setup Java
-        uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: "17"
-
-      - name: Install system dependencies
+      - name: Download existing APK artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            git \
-            zip \
-            unzip \
-            openjdk-17-jdk \
-            autoconf \
-            automake \
-            libtool \
-            pkg-config \
-            zlib1g-dev \
-            libncurses5-dev \
-            libncursesw5-dev \
-            libtinfo5 \
-            cmake \
-            libffi-dev \
-            libssl-dev
+          set -e
 
-      - name: Install Buildozer
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install buildozer==1.6.0
-          python -m pip install cython==0.29.34
+          echo "============================================================"
+          echo "        DOWNLOADING EXISTING APK ARTIFACT"
+          echo "============================================================"
 
-      - name: Install Android command line tools
-        run: |
-          mkdir -p "$ANDROID_SDK_ROOT/cmdline-tools"
+          echo "Repository: $GITHUB_REPOSITORY"
+          echo "Artifact ID: 17684692802"
+          echo ""
 
-          cd /tmp
-
-          wget -q \
-            https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip \
-            -O commandlinetools.zip
-
-          unzip -q commandlinetools.zip
-
-          mv cmdline-tools "$ANDROID_SDK_ROOT/cmdline-tools/latest"
-
-          ln -sfn \
-            "$ANDROID_SDK_ROOT/cmdline-tools/latest" \
-            "$ANDROID_SDK_ROOT/tools"
-
-      - name: Install Android SDK packages
-        run: |
-          yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
-
-          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" \
-            "platform-tools" \
-            "platforms;android-35" \
-            "build-tools;35.0.0" \
-            "ndk;28.2.13676358"
-
-      - name: Verify Android environment
-        run: |
-          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
-          echo "ANDROID_HOME=$ANDROID_HOME"
-
-          java -version
-          python --version
-
-          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --version
-
-          test -f "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt"
-          test -f "$ANDROID_SDK_ROOT/build-tools/35.0.0/aidl"
-          test -f "$ANDROID_SDK_ROOT/platform-tools/adb"
-
-          test -d "$ANDROID_SDK_ROOT/ndk/28.2.13676358"
-
-          echo "Android SDK/NDK verification successful."
-
-      - name: Create buildozer.spec
-        run: |
-          cat > buildozer.spec <<EOF
-          [app]
-
-          title = Habib Calculator
-          package.name = habibcalculator
-          package.domain = org.habib
-
-          source.dir = .
-          source.include_exts = py,png,jpg,jpeg,kv,wav,mp3,ttf,atlas
-
-          version = 1.0
-
-          requirements = python3,kivy==2.3.2
-
-          orientation = portrait
-          fullscreen = 0
-
-          android.api = 35
-          android.minapi = 24
-          android.ndk = 28c
-
-          android.sdk_path = $ANDROID_SDK_ROOT
-          android.ndk_path = $ANDROID_SDK_ROOT/ndk/28.2.13676358
-
-          android.skip_update = True
-          android.accept_sdk_license = True
-
-          p4a.bootstrap = sdl2
-          p4a.branch = develop
-
-          android.archs = arm64-v8a
-          EOF
-
-      - name: Clean previous Buildozer files
-        run: |
-          rm -rf .buildozer
-          rm -rf ~/.buildozer
-
-      - name: Build Lite APK
-        run: |
-          set +e
-
-          buildozer -v android debug > build.log 2>&1
-          BUILD_EXIT_CODE=$?
+          curl -L \
+            --fail \
+            --retry 3 \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/17684692802/zip" \
+            -o artifact.zip
 
           echo ""
+          echo "Artifact downloaded."
+          ls -lh artifact.zip
+
+      - name: Extract artifact
+        run: |
+          set -e
+
           echo "============================================================"
-          echo "              LAST 200 LINES OF BUILD LOG"
+          echo "                 EXTRACTING ARTIFACT"
           echo "============================================================"
 
-          tail -n 200 build.log
+          mkdir -p artifact_contents
+          unzip -q artifact.zip -d artifact_contents
 
           echo ""
-          echo "============================================================"
-          echo "                 BUILD EXIT CODE: $BUILD_EXIT_CODE"
-          echo "============================================================"
+          echo "Files inside artifact:"
+          find artifact_contents -type f -printf '%p\n'
 
-          exit $BUILD_EXIT_CODE
-
-      - name: Inspect APK size and contents
-        if: always()
+      - name: Inspect APK
         run: |
-          echo "============================================================"
-          echo "                    APK FILE SIZE"
-          echo "============================================================"
+          set -e
 
-          ls -lh bin/*.apk || true
-
-          APK=$(find bin -name "*.apk" -type f | head -n 1)
+          APK=$(find artifact_contents -type f -name "*.apk" | head -n 1)
 
           if [ -z "$APK" ]; then
-            echo "No APK found."
-            exit 0
+            echo "ERROR: APK was not found."
+            exit 1
           fi
 
-          echo ""
+          echo "============================================================"
+          echo "                    APK FOUND"
+          echo "============================================================"
+
           echo "APK: $APK"
           echo ""
 
-          echo "============================================================"
-          echo "              LARGEST FILES INSIDE APK"
-          echo "============================================================"
-
-          unzip -l "$APK" \
-            | sort -k1,1nr \
-            | head -n 40
+          ls -lh "$APK"
 
           echo ""
           echo "============================================================"
-          echo "                 APK CONTENT SUMMARY"
+          echo "             APK CONTENT ANALYSIS"
           echo "============================================================"
 
-          unzip -l "$APK" | tail -n 5
+          python3 - "$APK" <<'PY'
+          import sys
+          import zipfile
+          from pathlib import Path
 
-      - name: Upload full build log
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: build-lite-log
-          path: build.log
-          if-no-files-found: ignore
+          apk = Path(sys.argv[1])
 
-      - name: Upload Lite APK
-        if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: habib-calculator-apk-lite
-          path: bin/*.apk
-          if-no-files-found: error
+          print(f"APK file: {apk}")
+          print(f"APK size: {apk.stat().st_size:,} bytes")
+          print()
+
+          with zipfile.ZipFile(apk, "r") as z:
+              files = []
+
+              for info in z.infolist():
+                  if info.is_dir():
+                      continue
+
+                  files.append({
+                      "name": info.filename,
+                      "size": info.file_size,
+                      "compressed": info.compress_size
+                  })
+
+          files.sort(key=lambda x: x["size"], reverse=True)
+
+          print("============================================================")
+          print("              TOP 50 LARGEST FILES IN APK")
+          print("============================================================")
+
+          for i, f in enumerate(files[:50], 1):
+              print(
+                  f"{i:02d}. "
+                  f"{f['size'] / 1024 / 1024:10.2f} MB  "
+                  f"(compressed {f['compressed'] / 1024 / 1024:8.2f} MB)  "
+                  f"{f['name']}"
+              )
+
+          print()
+          print("============================================================")
+          print("                 APK SUMMARY")
+          print("============================================================")
+
+          total_uncompressed = sum(f["size"] for f in files)
+          total_compressed = sum(f["compressed"] for f in files)
+
+          print(f"Number of files: {len(files)}")
+          print(
+              f"Total uncompressed contents: "
+              f"{total_uncompressed / 1024 / 1024:.2f} MB"
+          )
+          print(
+              f"Total compressed contents: "
+              f"{total_compressed / 1024 / 1024:.2f} MB"
+          )
+
+          print()
+          print("============================================================")
+          print("                IMPORTANT LARGE FILES")
+          print("============================================================")
+
+          for f in files:
+              if f["size"] >= 10 * 1024 * 1024:
+                  print(
+                      f"{f['size'] / 1024 / 1024:10.2f} MB  "
+                      f"{f['name']}"
+                  )
+          PY
+
+      - name: Check native libraries
+        run: |
+          APK=$(find artifact_contents -type f -name "*.apk" | head -n 1)
+
+          echo ""
+          echo "============================================================"
+          echo "                 NATIVE LIBRARIES"
+          echo "============================================================"
+
+          python3 - "$APK" <<'PY'
+          import sys
+          import zipfile
+
+          apk = sys.argv[1]
+
+          with zipfile.ZipFile(apk, "r") as z:
+              libs = []
+
+              for info in z.infolist():
+                  if "/lib/" in info.filename and info.filename.endswith(".so"):
+                      libs.append(info)
+
+              libs.sort(key=lambda x: x.file_size, reverse=True)
+
+              if not libs:
+                  print("No native .so libraries found.")
+              else:
+                  for info in libs:
+                      print(
+                          f"{info.file_size / 1024 / 1024:8.2f} MB  "
+                          f"{info.filename}"
+                      )
+          PY
+
+      - name: Check APK architecture folders
+        run: |
+          APK=$(find artifact_contents -type f -name "*.apk" | head -n 1)
+
+          echo ""
+          echo "============================================================"
+          echo "                    APK ARCHITECTURES"
+          echo "============================================================"
+
+          unzip -l "$APK" | grep -E "lib/(arm64-v8a|armeabi-v7a|x86|x86_64)/" \
+            | sed -E 's/.*lib\/([^/]+)\/.*/\1/' \
+            | sort -u || true
+
+          echo ""
+          echo "============================================================"
+          echo "                    INSPECTION DONE"
+          echo "============================================================"
