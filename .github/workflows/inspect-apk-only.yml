@@ -18,7 +18,9 @@ jobs:
         run: |
           set -e
 
-          echo "Finding existing APK artifact..."
+          echo "============================================================"
+          echo "             FINDING EXISTING APK ARTIFACT"
+          echo "============================================================"
 
           gh api \
             --paginate \
@@ -26,7 +28,11 @@ jobs:
             --jq '.artifacts[] | select(.expired == false) | [.id, .name, .created_at, .archive_download_url] | @tsv' \
             > artifacts.txt
 
+          echo "Available artifacts:"
           cat artifacts.txt
+
+          echo ""
+          echo "Searching for APK artifact..."
 
           ARTIFACT_LINE=$(grep -E $'\t(habib-calculator-apk|habib-calculator-apk-lite)\t' artifacts.txt | head -n 1 || true)
 
@@ -39,9 +45,11 @@ jobs:
           ARTIFACT_NAME=$(echo "$ARTIFACT_LINE" | cut -f2)
           ARTIFACT_URL=$(echo "$ARTIFACT_LINE" | cut -f4)
 
+          echo ""
           echo "Selected artifact:"
           echo "ID: $ARTIFACT_ID"
           echo "Name: $ARTIFACT_NAME"
+          echo "Created: $(echo "$ARTIFACT_LINE" | cut -f3)"
 
           echo "$ARTIFACT_URL" > artifact_url.txt
 
@@ -53,7 +61,9 @@ jobs:
 
           ARTIFACT_URL=$(cat artifact_url.txt)
 
-          echo "Downloading existing artifact..."
+          echo "============================================================"
+          echo "             DOWNLOADING EXISTING ARTIFACT"
+          echo "============================================================"
 
           curl -L \
             --fail \
@@ -63,17 +73,25 @@ jobs:
             "$ARTIFACT_URL" \
             -o artifact.zip
 
+          echo ""
+          echo "Artifact downloaded on GitHub Runner."
           ls -lh artifact.zip
 
       - name: Extract APK
         run: |
           set -e
 
+          echo "============================================================"
+          echo "                    EXTRACTING APK"
+          echo "============================================================"
+
           mkdir -p extracted
+
           unzip -q artifact.zip -d extracted
 
+          echo ""
           echo "Extracted files:"
-          find extracted -type f -print
+          find extracted -type f -printf '%p\n'
 
       - name: Analyze APK contents
         run: |
@@ -86,8 +104,11 @@ jobs:
             exit 1
           fi
 
-          echo "APK:"
-          echo "$APK"
+          echo "============================================================"
+          echo "                       APK FOUND"
+          echo "============================================================"
+
+          echo "APK: $APK"
           ls -lh "$APK"
 
           python3 - "$APK" <<'PY'
@@ -136,12 +157,114 @@ jobs:
               print("No individual file is larger than 10 MB.")
           PY
 
-      - name: Analyze native libraries
+      - name: Extract private.tar from APK
         run: |
+          set -e
+
           APK=$(find extracted -type f -name "*.apk" | head -n 1)
 
           echo "============================================================"
-          echo "NATIVE LIBRARIES"
+          echo "                EXTRACTING PRIVATE.TAR"
+          echo "============================================================"
+
+          if ! unzip -l "$APK" | grep -q "assets/private.tar"; then
+            echo "ERROR: assets/private.tar was not found."
+            exit 1
+          fi
+
+          echo "Found:"
+          unzip -l "$APK" | grep "assets/private.tar"
+
+          echo ""
+          echo "Extracting private.tar on GitHub Runner..."
+
+          unzip -p "$APK" "assets/private.tar" > private.tar
+
+          echo ""
+          echo "private.tar extracted:"
+          ls -lh private.tar
+
+      - name: Analyze private.tar
+        run: |
+          set -e
+
+          echo "============================================================"
+          echo "             ANALYZING CONTENTS OF PRIVATE.TAR"
+          echo "============================================================"
+
+          python3 - <<'PY'
+          import tarfile
+
+          tar_path = "private.tar"
+
+          print("Reading private.tar...")
+          print()
+
+          files = []
+
+          with tarfile.open(tar_path, "r:") as tar:
+              for member in tar:
+                  if member.isfile():
+                      files.append(
+                          (
+                              member.size,
+                              member.name
+                          )
+                      )
+
+          files.sort(reverse=True)
+
+          print("=" * 70)
+          print("TOP 100 LARGEST FILES INSIDE PRIVATE.TAR")
+          print("=" * 70)
+
+          for i, (size, name) in enumerate(files[:100], 1):
+              print(
+                  f"{i:03d}. "
+                  f"{size / 1024 / 1024:10.2f} MB  "
+                  f"{name}"
+              )
+
+          print()
+          print("=" * 70)
+          print("FILES LARGER THAN 10 MB INSIDE PRIVATE.TAR")
+          print("=" * 70)
+
+          found = False
+
+          for size, name in files:
+              if size >= 10 * 1024 * 1024:
+                  found = True
+                  print(
+                      f"{size / 1024 / 1024:10.2f} MB  "
+                      f"{name}"
+                  )
+
+          if not found:
+              print("No individual file is larger than 10 MB.")
+
+          print()
+          print("=" * 70)
+          print("PRIVATE.TAR SUMMARY")
+          print("=" * 70)
+
+          total = sum(size for size, name in files)
+
+          print(f"Number of regular files: {len(files)}")
+          print(
+              f"Total regular-file size: "
+              f"{total / 1024 / 1024:.2f} MB"
+          )
+          PY
+
+      - name: Analyze native libraries
+        run: |
+          set -e
+
+          APK=$(find extracted -type f -name "*.apk" | head -n 1)
+
+          echo "============================================================"
+          echo "                 NATIVE LIBRARIES"
           echo "============================================================"
 
           python3 - "$APK" <<'PY'
@@ -156,11 +279,14 @@ jobs:
 
           libs.sort(key=lambda x: x.file_size, reverse=True)
 
-          for x in libs:
-              print(
-                  f"{x.file_size / 1024 / 1024:10.2f} MB  "
-                  f"{x.filename}"
-              )
+          if not libs:
+              print("No native libraries found.")
+          else:
+              for x in libs:
+                  print(
+                      f"{x.file_size / 1024 / 1024:10.2f} MB  "
+                      f"{x.filename}"
+                  )
           PY
 
       - name: Analyze architectures
@@ -168,7 +294,7 @@ jobs:
           APK=$(find extracted -type f -name "*.apk" | head -n 1)
 
           echo "============================================================"
-          echo "ARCHITECTURES"
+          echo "                    ARCHITECTURES"
           echo "============================================================"
 
           unzip -l "$APK" \
@@ -176,4 +302,6 @@ jobs:
             | sort -u || true
 
           echo ""
-          echo "INSPECTION COMPLETE"
+          echo "============================================================"
+          echo "                 INSPECTION COMPLETE"
+          echo "============================================================"
