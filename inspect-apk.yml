@@ -1,0 +1,219 @@
+name: Inspect APK Only
+
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: read
+
+jobs:
+  inspect:
+    name: Inspect Existing APK
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Find existing APK artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+
+          echo "============================================================"
+          echo "             FINDING EXISTING APK ARTIFACT"
+          echo "============================================================"
+
+          gh api \
+            --paginate \
+            "/repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" \
+            --jq '.artifacts[] | select(.expired == false) | [.id, .name, .created_at, .archive_download_url] | @tsv' \
+            > artifacts.txt
+
+          echo "Available APK artifacts:"
+          cat artifacts.txt
+
+          echo ""
+          echo "Searching for APK artifact..."
+
+          ARTIFACT_LINE=$(grep -E $'\t(habib-calculator-apk|habib-calculator-apk-lite)\t' artifacts.txt | head -n 1 || true)
+
+          if [ -z "$ARTIFACT_LINE" ]; then
+            echo "ERROR: No suitable APK artifact was found."
+            exit 1
+          fi
+
+          ARTIFACT_ID=$(echo "$ARTIFACT_LINE" | cut -f1)
+          ARTIFACT_NAME=$(echo "$ARTIFACT_LINE" | cut -f2)
+          ARTIFACT_URL=$(echo "$ARTIFACT_LINE" | cut -f4)
+
+          echo ""
+          echo "Selected artifact:"
+          echo "ID: $ARTIFACT_ID"
+          echo "Name: $ARTIFACT_NAME"
+          echo "URL: $ARTIFACT_URL"
+
+          echo "$ARTIFACT_ID" > artifact_id.txt
+          echo "$ARTIFACT_NAME" > artifact_name.txt
+          echo "$ARTIFACT_URL" > artifact_url.txt
+
+      - name: Download existing APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+
+          ARTIFACT_URL=$(cat artifact_url.txt)
+
+          echo "============================================================"
+          echo "             DOWNLOADING EXISTING ARTIFACT"
+          echo "============================================================"
+
+          curl -L \
+            --fail \
+            --retry 3 \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "$ARTIFACT_URL" \
+            -o artifact.zip
+
+          echo ""
+          echo "Artifact downloaded on GitHub Runner."
+          ls -lh artifact.zip
+
+      - name: Extract APK
+        run: |
+          set -e
+
+          echo "============================================================"
+          echo "                    EXTRACTING APK"
+          echo "============================================================"
+
+          mkdir -p extracted
+          unzip -q artifact.zip -d extracted
+
+          find extracted -type f -print
+
+      - name: Analyze APK contents
+        run: |
+          set -e
+
+          APK=$(find extracted -type f -name "*.apk" | head -n 1)
+
+          if [ -z "$APK" ]; then
+            echo "ERROR: No APK found inside artifact."
+            exit 1
+          fi
+
+          echo "============================================================"
+          echo "                       APK FOUND"
+          echo "============================================================"
+
+          echo "APK: $APK"
+          ls -lh "$APK"
+
+          python3 - "$APK" <<'PY'
+          import sys
+          import zipfile
+          from pathlib import Path
+
+          apk = Path(sys.argv[1])
+
+          print()
+          print("=" * 70)
+          print("TOP 50 LARGEST FILES INSIDE APK")
+          print("=" * 70)
+
+          with zipfile.ZipFile(apk, "r") as z:
+              files = [
+                  (x.file_size, x.compress_size, x.filename)
+                  for x in z.infolist()
+                  if not x.is_dir()
+              ]
+
+          files.sort(reverse=True)
+
+          for i, (size, compressed, name) in enumerate(files[:50], 1):
+              print(
+                  f"{i:02d}. "
+                  f"{size / 1024 / 1024:10.2f} MB  "
+                  f"{name}"
+              )
+
+          print()
+          print("=" * 70)
+          print("FILES LARGER THAN 10 MB")
+          print("=" * 70)
+
+          found = False
+
+          for size, compressed, name in files:
+              if size >= 10 * 1024 * 1024:
+                  found = True
+                  print(
+                      f"{size / 1024 / 1024:10.2f} MB  "
+                      f"{name}"
+                  )
+
+          if not found:
+              print("No individual file is larger than 10 MB.")
+
+          print()
+          print("=" * 70)
+          print("APK TOTALS")
+          print("=" * 70)
+
+          total = sum(x[0] for x in files)
+          compressed_total = sum(x[1] for x in files)
+
+          print(f"Number of files: {len(files)}")
+          print(f"Uncompressed contents: {total / 1024 / 1024:.2f} MB")
+          print(f"Compressed contents:   {compressed_total / 1024 / 1024:.2f} MB")
+          PY
+
+      - name: Analyze native libraries
+        run: |
+          set -e
+
+          APK=$(find extracted -type f -name "*.apk" | head -n 1)
+
+          echo "============================================================"
+          echo "                 NATIVE LIBRARIES"
+          echo "============================================================"
+
+          python3 - "$APK" <<'PY'
+          import sys
+          import zipfile
+
+          with zipfile.ZipFile(sys.argv[1], "r") as z:
+              libs = [
+                  x for x in z.infolist()
+                  if x.filename.endswith(".so")
+              ]
+
+          libs.sort(key=lambda x: x.file_size, reverse=True)
+
+          if not libs:
+              print("No .so libraries found.")
+          else:
+              for x in libs:
+                  print(
+                      f"{x.file_size / 1024 / 1024:10.2f} MB  "
+                      f"{x.filename}"
+                  )
+          PY
+
+      - name: Analyze architectures
+        run: |
+          APK=$(find extracted -type f -name "*.apk" | head -n 1)
+
+          echo "============================================================"
+          echo "                    ARCHITECTURES"
+          echo "============================================================"
+
+          unzip -l "$APK" \
+            | grep -Eo 'lib/(arm64-v8a|armeabi-v7a|x86_64|x86)/' \
+            | sort -u || true
+
+          echo ""
+          echo "============================================================"
+          echo "                 INSPECTION COMPLETE"
+          echo "============================================================"
