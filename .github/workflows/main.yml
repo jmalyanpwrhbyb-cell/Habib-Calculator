@@ -26,7 +26,7 @@ jobs:
           python-version: "3.10"
 
       - name: Setup Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -118,6 +118,7 @@ jobs:
           SDKMANAGER="$ANDROID_SDK_ROOT/tools/bin/sdkmanager"
 
           echo "Accepting Android SDK licenses..."
+
           yes | "$SDKMANAGER" \
             --sdk_root="$ANDROID_SDK_ROOT" \
             --licenses || true
@@ -160,7 +161,7 @@ jobs:
         run: |
           rm -f buildozer.spec
 
-          cat > buildozer.spec <<'EOF'
+          cat > buildozer.spec <<EOF
           [app]
 
           title = Habib Calculator
@@ -181,8 +182,8 @@ jobs:
           android.minapi = 23
           android.ndk = 28c
 
-          android.sdk_path = %(env:ANDROID_SDK_ROOT)s
-          android.ndk_path = %(env:ANDROID_SDK_ROOT)s/ndk/28.2.13676358
+          android.sdk_path = $ANDROID_SDK_ROOT
+          android.ndk_path = $ANDROID_SDK_ROOT/ndk/28.2.13676358
 
           android.skip_update = True
           android.accept_sdk_license = True
