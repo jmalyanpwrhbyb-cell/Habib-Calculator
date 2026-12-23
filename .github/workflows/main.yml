@@ -34,7 +34,6 @@ jobs:
       - name: Install Linux dependencies
         run: |
           sudo apt-get update
-
           sudo apt-get install -y \
             git \
             curl \
@@ -66,9 +65,7 @@ jobs:
           python -m pip install \
             "buildozer==1.6.0" \
             "cython==0.29.34"
-
           python -m pip install "pip==25.3"
-
           python -m pip --version
 
       - name: Create pip constraint
@@ -138,8 +135,7 @@ jobs:
           test -x "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt"
           test -x "$ANDROID_SDK_ROOT/build-tools/35.0.0/aidl"
 
-          test -f \
-            "$ANDROID_SDK_ROOT/ndk/28.2.13676358/source.properties"
+          test -f "$ANDROID_SDK_ROOT/ndk/28.2.13676358/source.properties"
 
       - name: Create buildozer.spec
         run: |
@@ -149,7 +145,6 @@ jobs:
           [app]
 
           title = Habib Calculator
-
           package.name = habibcalculator
           package.domain = org.habib
 
@@ -186,6 +181,8 @@ jobs:
         run: |
           echo "===== Python ====="
           python --version
+
+          echo "===== pip ====="
           python -m pip --version
 
           echo "===== Java ====="
@@ -199,13 +196,13 @@ jobs:
 
           echo "===== Android SDK ====="
           echo "$ANDROID_SDK_ROOT"
+
           "$ANDROID_SDK_ROOT/tools/bin/sdkmanager" --version
 
           echo "===== Build Tools ====="
           ls -la "$ANDROID_SDK_ROOT/build-tools/35.0.0"
 
-          test -x \
-            "$ANDROID_SDK_ROOT/build-tools/35.0.0/aidl"
+          test -x "$ANDROID_SDK_ROOT/build-tools/35.0.0/aidl"
 
           echo "===== NDK ====="
           ls -la "$ANDROID_SDK_ROOT/ndk/28.2.13676358"
@@ -219,10 +216,46 @@ jobs:
           rm -rf ~/.buildozer
 
       - name: Build APK
+        shell: bash
         run: |
-          buildozer -v android debug
+          set +e
+
+          echo "========================================"
+          echo "        BUILD STARTED"
+          echo "========================================"
+
+          buildozer -v android debug > build.log 2>&1
+
+          BUILD_EXIT_CODE=$?
+
+          echo ""
+          echo "========================================"
+          echo "        LAST 200 LINES OF BUILD LOG"
+          echo "========================================"
+          echo ""
+
+          tail -n 200 build.log
+
+          echo ""
+          echo "========================================"
+          echo "        END OF LAST 200 LINES"
+          echo "========================================"
+
+          echo ""
+          echo "Build exit code: $BUILD_EXIT_CODE"
+
+          exit $BUILD_EXIT_CODE
+
+      - name: Upload full build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Habib-Calculator-Build-Log
+          path: build.log
+          if-no-files-found: warn
 
       - name: Upload APK
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: Habib-Calculator-APK
