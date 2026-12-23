@@ -34,7 +34,6 @@ jobs:
       - name: Install Linux dependencies
         run: |
           sudo apt-get update
-
           sudo apt-get install -y \
             git \
             curl \
@@ -60,21 +59,17 @@ jobs:
             gcc \
             g++
 
-      - name: Install Buildozer and modern python-for-android
+      - name: Install Buildozer and python-for-android
         run: |
           python -m pip install --upgrade pip setuptools wheel
-
           python -m pip install "buildozer==1.6.0"
-
           python -m pip install "cython==0.29.34"
-
           python -m pip install --upgrade \
             "python-for-android==2026.5.9"
 
       - name: Install Android Command Line Tools
         run: |
           mkdir -p "$ANDROID_SDK_ROOT/cmdline-tools"
-
           cd /tmp
 
           wget -q \
@@ -91,8 +86,6 @@ jobs:
           echo "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
           echo "$ANDROID_SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
 
-          echo "Testing sdkmanager..."
-
           "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --version
 
       - name: Create Buildozer SDK compatibility path
@@ -107,21 +100,15 @@ jobs:
           test -d "$ANDROID_SDK_ROOT/tools/lib"
           test -x "$ANDROID_SDK_ROOT/tools/bin/sdkmanager"
 
-          echo "Testing compatibility sdkmanager..."
-
           "$ANDROID_SDK_ROOT/tools/bin/sdkmanager" --version
 
       - name: Install exact Android packages
         run: |
           SDKMANAGER="$ANDROID_SDK_ROOT/tools/bin/sdkmanager"
 
-          echo "Accepting Android licenses..."
-
           yes | "$SDKMANAGER" \
             --sdk_root="$ANDROID_SDK_ROOT" \
             --licenses || true
-
-          echo "Installing Android packages..."
 
           "$SDKMANAGER" \
             --sdk_root="$ANDROID_SDK_ROOT" \
@@ -130,30 +117,16 @@ jobs:
             "build-tools;35.0.0" \
             "ndk;28.2.13676358"
 
-          echo "Checking SDK..."
+          test -d "$ANDROID_SDK_ROOT/platforms/android-35"
+          test -d "$ANDROID_SDK_ROOT/build-tools/35.0.0"
+          test -d "$ANDROID_SDK_ROOT/ndk/28.2.13676358"
 
-          test -d \
-            "$ANDROID_SDK_ROOT/platforms/android-35"
-
-          test -d \
-            "$ANDROID_SDK_ROOT/build-tools/35.0.0"
-
-          test -d \
-            "$ANDROID_SDK_ROOT/ndk/28.2.13676358"
-
-          test -x \
-            "$ANDROID_SDK_ROOT/platform-tools/adb"
-
-          test -x \
-            "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt"
-
-          test -x \
-            "$ANDROID_SDK_ROOT/build-tools/35.0.0/aidl"
+          test -x "$ANDROID_SDK_ROOT/platform-tools/adb"
+          test -x "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt"
+          test -x "$ANDROID_SDK_ROOT/build-tools/35.0.0/aidl"
 
           test -f \
             "$ANDROID_SDK_ROOT/ndk/28.2.13676358/source.properties"
-
-          echo "Android SDK is ready."
 
       - name: Create buildozer.spec
         run: |
@@ -161,94 +134,49 @@ jobs:
 
           cat > buildozer.spec <<EOF
           [app]
-
           title = Habib Calculator
           package.name = habibcalculator
           package.domain = org.habib
-
           source.dir = .
           source.include_exts = py,png,jpg,jpeg,kv,wav,mp3,ttf,atlas
-
           version = 1.0
-
           requirements = python3,kivy==2.3.2
-
           orientation = portrait
           fullscreen = 0
 
           android.api = 35
           android.minapi = 24
           android.ndk = 28c
-
           android.sdk_path = $ANDROID_SDK_ROOT
           android.ndk_path = $ANDROID_SDK_ROOT/ndk/28.2.13676358
-
           android.skip_update = True
           android.accept_sdk_license = True
 
           p4a.bootstrap = sdl2
 
           [buildozer]
-
           log_level = 2
           warn_on_root = 1
           EOF
 
       - name: Verify environment
         run: |
-          echo "========================================"
-          echo "PYTHON"
-          echo "========================================"
           python --version
-
-          echo "========================================"
-          echo "JAVA"
-          echo "========================================"
           java -version
-
-          echo "========================================"
-          echo "BUILDOZER"
-          echo "========================================"
           buildozer --version
 
-          echo "========================================"
-          echo "PYTHON-FOR-ANDROID"
-          echo "========================================"
           python -m pip show python-for-android
 
-          echo "========================================"
-          echo "ANDROID SDK"
-          echo "========================================"
-          echo "$ANDROID_SDK_ROOT"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
 
-          echo "========================================"
-          echo "SDKMANAGER"
-          echo "========================================"
           "$ANDROID_SDK_ROOT/tools/bin/sdkmanager" --version
 
-          echo "========================================"
-          echo "BUILD TOOLS"
-          echo "========================================"
-          ls -la \
-            "$ANDROID_SDK_ROOT/build-tools/35.0.0"
-
-          echo "========================================"
-          echo "AIDL"
-          echo "========================================"
           test -x \
             "$ANDROID_SDK_ROOT/build-tools/35.0.0/aidl"
 
-          echo "AIDL exists."
-
-          echo "========================================"
-          echo "NDK"
-          echo "========================================"
-          ls -la \
+          test -d \
             "$ANDROID_SDK_ROOT/ndk/28.2.13676358"
 
-          echo "========================================"
-          echo "BUILDOZER SPEC"
-          echo "========================================"
           cat buildozer.spec
 
       - name: Clean old Buildozer cache
@@ -256,11 +184,72 @@ jobs:
           rm -rf .buildozer
           rm -rf ~/.buildozer
 
+      # مهم:
+      # خروجی عظیم Buildozer داخل فایل ذخیره می‌شود.
+      # بنابراین صفحه GitHub با هزاران خط پر نمی‌شود.
       - name: Build APK
+        shell: bash
         run: |
-          buildozer -v android debug
+          set +e
+
+          echo "=========================================="
+          echo "        STARTING APK BUILD"
+          echo "=========================================="
+
+          buildozer -v android debug > build.log 2>&1
+
+          BUILD_EXIT=$?
+
+          echo ""
+          echo "=========================================="
+          echo "        BUILD FINISHED"
+          echo "        EXIT CODE: $BUILD_EXIT"
+          echo "=========================================="
+
+          if [ "$BUILD_EXIT" -ne 0 ]; then
+            echo ""
+            echo "=========================================="
+            echo "        LAST 250 LINES OF BUILD LOG"
+            echo "=========================================="
+
+            tail -n 250 build.log
+
+            echo ""
+            echo "=========================================="
+            echo "        POSSIBLE ERROR LINES"
+            echo "=========================================="
+
+            grep -Ein \
+              "error:|ERROR|exception|Exception|traceback|failed|FAILED|command failed|fatal" \
+              build.log \
+              | tail -n 80 || true
+
+            echo ""
+            echo "=========================================="
+            echo "        APK BUILD FAILED"
+            echo "=========================================="
+
+            exit "$BUILD_EXIT"
+          fi
+
+          echo ""
+          echo "=========================================="
+          echo "        APK BUILD SUCCESSFUL"
+          echo "=========================================="
+
+          ls -lh bin/*.apk
+
+      # حتی اگر Build شکست بخورد، فایل لاگ را نگه می‌داریم
+      - name: Upload full build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Habib-Calculator-Build-Log
+          path: build.log
+          if-no-files-found: ignore
 
       - name: Upload APK
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: Habib-Calculator-APK
