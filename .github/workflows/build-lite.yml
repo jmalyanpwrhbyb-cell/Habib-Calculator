@@ -160,6 +160,41 @@ jobs:
 
           exit $BUILD_EXIT_CODE
 
+      - name: Inspect APK size and contents
+        if: always()
+        run: |
+          echo "============================================================"
+          echo "                    APK FILE SIZE"
+          echo "============================================================"
+
+          ls -lh bin/*.apk || true
+
+          APK=$(find bin -name "*.apk" -type f | head -n 1)
+
+          if [ -z "$APK" ]; then
+            echo "No APK found."
+            exit 0
+          fi
+
+          echo ""
+          echo "APK: $APK"
+          echo ""
+
+          echo "============================================================"
+          echo "              LARGEST FILES INSIDE APK"
+          echo "============================================================"
+
+          unzip -l "$APK" \
+            | sort -k1,1nr \
+            | head -n 40
+
+          echo ""
+          echo "============================================================"
+          echo "                 APK CONTENT SUMMARY"
+          echo "============================================================"
+
+          unzip -l "$APK" | tail -n 5
+
       - name: Upload full build log
         if: always()
         uses: actions/upload-artifact@v4
