@@ -12,6 +12,7 @@ jobs:
     runs-on: ubuntu-22.04
 
     steps:
+
       - name: Find existing APK artifact
         env:
           GH_TOKEN: ${{ github.token }}
@@ -53,6 +54,7 @@ jobs:
 
           echo "$ARTIFACT_URL" > artifact_url.txt
 
+
       - name: Download existing APK artifact
         env:
           GH_TOKEN: ${{ github.token }}
@@ -77,6 +79,7 @@ jobs:
           echo "Artifact downloaded on GitHub Runner."
           ls -lh artifact.zip
 
+
       - name: Extract APK
         run: |
           set -e
@@ -92,6 +95,7 @@ jobs:
           echo ""
           echo "Extracted files:"
           find extracted -type f -printf '%p\n'
+
 
       - name: Analyze APK contents
         run: |
@@ -157,6 +161,7 @@ jobs:
               print("No individual file is larger than 10 MB.")
           PY
 
+
       - name: Extract private.tar from APK
         run: |
           set -e
@@ -172,6 +177,7 @@ jobs:
             exit 1
           fi
 
+          echo ""
           echo "Found:"
           unzip -l "$APK" | grep "assets/private.tar"
 
@@ -184,6 +190,7 @@ jobs:
           echo "private.tar extracted:"
           ls -lh private.tar
 
+
       - name: Analyze private.tar
         run: |
           set -e
@@ -192,33 +199,84 @@ jobs:
           echo "             ANALYZING CONTENTS OF PRIVATE.TAR"
           echo "============================================================"
 
-          python3 - <<'PY'
-          import tarfile
+          echo ""
+          echo "FILE INFORMATION"
+          echo "============================================================"
 
-          tar_path = "private.tar"
+          file private.tar
 
-          print("Reading private.tar...")
+          echo ""
+          echo "FILE SIZE"
+          echo "============================================================"
+
+          ls -lh private.tar
+
+          echo ""
+          echo "FIRST 64 BYTES"
+          echo "============================================================"
+
+          xxd -l 64 private.tar
+
+          echo ""
+          echo "============================================================"
+          echo "                 TRYING STANDARD TAR"
+          echo "============================================================"
+
+          set +e
+
+          tar -tvf private.tar > tar-list.txt 2>&1
+          TAR_EXIT=$?
+
+          set -e
+
+          if [ "$TAR_EXIT" -eq 0 ]; then
+
+            echo ""
+            echo "SUCCESS: Standard TAR reading works."
+            echo ""
+
+            echo "============================================================"
+            echo "                 TAR CONTENTS"
+            echo "============================================================"
+
+            cat tar-list.txt
+
+            echo ""
+            echo "============================================================"
+            echo "             ANALYZING TAR FILE SIZES"
+            echo "============================================================"
+
+            python3 - <<'PY'
+          import subprocess
+
+          result = subprocess.run(
+              ["tar", "-tvf", "private.tar"],
+              capture_output=True,
+              text=True,
+              errors="replace"
+          )
+
+          entries = []
+
+          for line in result.stdout.splitlines():
+              parts = line.split(None, 5)
+
+              if len(parts) >= 6:
+                  try:
+                      size = int(parts[2])
+                      name = parts[5]
+                      entries.append((size, name))
+                  except Exception:
+                      pass
+
+          entries.sort(reverse=True)
+
           print()
-
-          files = []
-
-          with tarfile.open(tar_path, "r:") as tar:
-              for member in tar:
-                  if member.isfile():
-                      files.append(
-                          (
-                              member.size,
-                              member.name
-                          )
-                      )
-
-          files.sort(reverse=True)
-
           print("=" * 70)
           print("TOP 100 LARGEST FILES INSIDE PRIVATE.TAR")
           print("=" * 70)
 
-          for i, (size, name) in enumerate(files[:100], 1):
+          for i, (size, name) in enumerate(entries[:100], 1):
               print(
                   f"{i:03d}. "
                   f"{size / 1024 / 1024:10.2f} MB  "
@@ -227,12 +285,12 @@ jobs:
 
           print()
           print("=" * 70)
-          print("FILES LARGER THAN 10 MB INSIDE PRIVATE.TAR")
+          print("FILES LARGER THAN 10 MB")
           print("=" * 70)
 
           found = False
 
-          for size, name in files:
+          for size, name in entries:
               if size >= 10 * 1024 * 1024:
                   found = True
                   print(
@@ -248,14 +306,78 @@ jobs:
           print("PRIVATE.TAR SUMMARY")
           print("=" * 70)
 
-          total = sum(size for size, name in files)
+          total = sum(size for size, name in entries)
 
-          print(f"Number of regular files: {len(files)}")
+          print(f"Number of entries: {len(entries)}")
           print(
-              f"Total regular-file size: "
+              f"Total listed size: "
               f"{total / 1024 / 1024:.2f} MB"
           )
           PY
+
+          else
+
+            echo ""
+            echo "ERROR: Standard TAR reading FAILED."
+            echo ""
+            echo "TAR ERROR:"
+            cat tar-list.txt
+
+            echo ""
+            echo "============================================================"
+            echo "              TRYING 7-ZIP INSPECTION"
+            echo "============================================================"
+
+            sudo apt-get update -qq
+            sudo apt-get install -y p7zip-full
+
+            set +e
+
+            7z l private.tar > sevenzip-list.txt 2>&1
+            SEVEN_EXIT=$?
+
+            set -e
+
+            echo ""
+            echo "7-ZIP EXIT CODE: $SEVEN_EXIT"
+            echo ""
+
+            cat sevenzip-list.txt
+
+            if [ "$SEVEN_EXIT" -ne 0 ]; then
+
+              echo ""
+              echo "============================================================"
+              echo "       PRIVATE.TAR FORMAT COULD NOT BE READ"
+              echo "============================================================"
+
+              echo ""
+              echo "The file may not be a standard TAR archive."
+              echo "The FILE INFORMATION and FIRST 64 BYTES above"
+              echo "are required to identify its actual format."
+
+              exit 1
+
+            else
+
+              echo ""
+              echo "============================================================"
+              echo "             7-ZIP READING SUCCEEDED"
+              echo "============================================================"
+
+              echo ""
+              echo "The archive is readable by 7-Zip."
+              echo "The listing above shows its internal contents."
+
+            fi
+
+          fi
+
+          echo ""
+          echo "============================================================"
+          echo "             PRIVATE.TAR INSPECTION COMPLETE"
+          echo "============================================================"
+
 
       - name: Analyze native libraries
         run: |
@@ -288,6 +410,7 @@ jobs:
                       f"{x.filename}"
                   )
           PY
+
 
       - name: Analyze architectures
         run: |
