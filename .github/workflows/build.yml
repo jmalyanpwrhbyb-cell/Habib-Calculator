@@ -34,7 +34,6 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update
-
           sudo apt-get install -y \
             git \
             zip \
@@ -85,7 +84,7 @@ jobs:
           set -e
 
           yes | \
-            "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" \
+          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" \
             --licenses >/dev/null || true
 
           "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" \
@@ -99,7 +98,7 @@ jobs:
           set -e
 
           echo "============================================================"
-          echo "             ANDROID ENVIRONMENT CHECK"
+          echo " ANDROID ENVIRONMENT CHECK"
           echo "============================================================"
 
           echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
@@ -130,7 +129,7 @@ jobs:
           set -e
 
           echo "============================================================"
-          echo "                  ICON CHECK"
+          echo " ICON CHECK"
           echo "============================================================"
 
           test -f icon.png
@@ -143,15 +142,12 @@ jobs:
         run: |
           cat > buildozer.spec <<'EOF'
           [app]
-
           title = Habib Calculator
           package.name = habibcalculator
           package.domain = org.habib
 
           source.dir = .
-
           source.include_exts = py,png,jpg,jpeg,kv,wav,mp3,ttf,atlas
-
           source.exclude_dirs = android-sdk,.buildozer,bin
 
           version = 1.0
@@ -165,10 +161,11 @@ jobs:
 
           android.api = 35
           android.minapi = 24
+
           android.ndk = 28c
 
-          android.sdk_path = $ANDROID_SDK_ROOT
-          android.ndk_path = $ANDROID_SDK_ROOT/ndk/28.2.13676358
+          android.sdk_path = /tmp/habib-android-sdk
+          android.ndk_path = /tmp/habib-android-sdk/ndk/28.2.13676358
 
           android.skip_update = True
           android.accept_sdk_license = True
@@ -180,7 +177,7 @@ jobs:
       - name: Show build configuration
         run: |
           echo "============================================================"
-          echo "                 BUILD CONFIGURATION"
+          echo " BUILD CONFIGURATION"
           echo "============================================================"
 
           echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
@@ -188,10 +185,12 @@ jobs:
 
           echo ""
           echo "Application files:"
+
           ls -lh main.py icon.png
 
           echo ""
           echo "buildozer.spec:"
+
           cat buildozer.spec
 
       - name: Clean previous Buildozer files
@@ -207,7 +206,7 @@ jobs:
           set +e
 
           echo "============================================================"
-          echo "                    BUILDING APK"
+          echo " BUILDING APK"
           echo "============================================================"
 
           buildozer -v android debug > build.log 2>&1
@@ -216,14 +215,14 @@ jobs:
 
           echo ""
           echo "============================================================"
-          echo "              LAST 200 LINES OF BUILD LOG"
+          echo " LAST 200 LINES OF BUILD LOG"
           echo "============================================================"
 
           tail -n 200 build.log
 
           echo ""
           echo "============================================================"
-          echo "                 BUILD EXIT CODE"
+          echo " BUILD EXIT CODE"
           echo "============================================================"
 
           echo "$BUILD_EXIT_CODE"
@@ -250,7 +249,7 @@ jobs:
         if: success()
         run: |
           echo "============================================================"
-          echo "                  APK BUILD SUCCESSFUL"
+          echo " APK BUILD SUCCESSFUL"
           echo "============================================================"
 
           ls -lh bin/*.apk
