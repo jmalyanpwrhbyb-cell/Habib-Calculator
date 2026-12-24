@@ -125,9 +125,23 @@ jobs:
 
           echo "Android SDK/NDK verification successful."
 
+      - name: Verify application icon
+        run: |
+          set -e
+
+          echo "============================================================"
+          echo "                  ICON CHECK"
+          echo "============================================================"
+
+          test -f icon.png
+
+          file icon.png
+
+          echo "icon.png found successfully."
+
       - name: Create buildozer.spec
         run: |
-          cat > buildozer.spec <<EOF
+          cat > buildozer.spec <<'EOF'
           [app]
 
           title = Habib Calculator
@@ -146,6 +160,8 @@ jobs:
 
           orientation = portrait
           fullscreen = 0
+
+          icon.filename = %(source.dir)s/icon.png
 
           android.api = 35
           android.minapi = 24
@@ -169,6 +185,10 @@ jobs:
 
           echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
           echo "ANDROID_HOME=$ANDROID_HOME"
+
+          echo ""
+          echo "Application files:"
+          ls -lh main.py icon.png
 
           echo ""
           echo "buildozer.spec:"
