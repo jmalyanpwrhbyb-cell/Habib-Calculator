@@ -62,7 +62,9 @@ jobs:
           set -e
 
           python -m pip install --upgrade pip
+
           python -m pip install buildozer==1.6.0
+
           python -m pip install cython==0.29.34
 
       - name: Restore release keystore
@@ -108,9 +110,9 @@ jobs:
 
           "$SDKMANAGER" \
             "platform-tools" \
-            "platforms;android-36" \
-            "build-tools;36.0.0" \
-            "ndk;29.0.14206865"
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "ndk;28.2.13676358"
 
       - name: Verify Android environment
         run: |
@@ -127,15 +129,11 @@ jobs:
           echo "Android SDK:"
           ls -ld "$ANDROID_SDK_ROOT"
 
-          echo ""
-          echo "Build Tools:"
           test -f \
-            "$ANDROID_SDK_ROOT/build-tools/36.0.0/aapt2"
+            "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt2"
 
-          echo ""
-          echo "NDK:"
           test -d \
-            "$ANDROID_SDK_ROOT/ndk/29.0.14206865"
+            "$ANDROID_SDK_ROOT/ndk/28.2.13676358"
 
           echo ""
           echo "Android environment OK."
@@ -160,7 +158,7 @@ jobs:
 
           echo "Application files OK."
 
-      - name: Create develop buildozer.spec
+      - name: Create experimental buildozer.spec
         run: |
           cat > buildozer.spec <<'EOF'
           [app]
@@ -183,13 +181,13 @@ jobs:
 
           icon.filename = %(source.dir)s/icon.png
 
-          android.api = 36
+          android.api = 35
           android.minapi = 24
 
-          android.ndk = 29
+          android.ndk = 28c
 
           android.sdk_path = /tmp/habib-android-sdk
-          android.ndk_path = /tmp/habib-android-sdk/ndk/29.0.14206865
+          android.ndk_path = /tmp/habib-android-sdk/ndk/28.2.13676358
 
           android.skip_update = True
           android.accept_sdk_license = True
@@ -208,7 +206,7 @@ jobs:
           warn_on_root = 1
           EOF
 
-      - name: Show develop configuration
+      - name: Show configuration
         run: |
           echo "============================================================"
           echo " EXPERIMENTAL DEVELOP APK"
@@ -219,7 +217,7 @@ jobs:
           echo "Version Code: 1"
           echo "Artifact: APK"
           echo "Package: org.habib.habibcalculator"
-          echo "Build Branch: develop"
+          echo "p4a branch: develop"
           echo "Signed: YES"
 
           echo ""
@@ -247,13 +245,13 @@ jobs:
 
           echo ""
           echo "============================================================"
-          echo " IMPORTANT BUILD LOG"
+          echo " IMPORTANT ERRORS"
           echo "============================================================"
 
           grep -n -E \
-            "FAILURE:|What went wrong:|Execution failed|Caused by:|ERROR|Exception|gradlew failed" \
+            "FAILURE:|What went wrong:|Execution failed|Caused by:|ERROR|Exception|undefined symbol|linker command failed|ninja: build stopped" \
             develop-build.log \
-            | tail -n 120 || true
+            | tail -n 150 || true
 
           echo ""
           echo "============================================================"
@@ -317,7 +315,7 @@ jobs:
           echo "App: Habib Calculator"
           echo "Version: 1.0.0"
           echo "Version Code: 1"
-          echo "Build Branch: develop"
+          echo "Build: DEVELOP"
           echo "Signed: YES"
           echo "Format: APK"
 
