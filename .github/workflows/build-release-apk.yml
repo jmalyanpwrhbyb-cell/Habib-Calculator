@@ -1,10 +1,13 @@
-name: Build Experimental Develop APK
+name: Build Signed Release APK
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
 
 jobs:
-  build-develop-apk:
+  build:
     runs-on: ubuntu-22.04
 
     env:
@@ -25,7 +28,7 @@ jobs:
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.14"
+          python-version: "3.12.9"
 
       - name: Setup Java
         uses: actions/setup-java@v5
@@ -35,10 +38,7 @@ jobs:
 
       - name: Install system dependencies
         run: |
-          set -e
-
           sudo apt-get update
-
           sudo apt-get install -y \
             git \
             zip \
@@ -59,12 +59,8 @@ jobs:
 
       - name: Install Buildozer
         run: |
-          set -e
-
           python -m pip install --upgrade pip
-
           python -m pip install buildozer==1.6.0
-
           python -m pip install cython==0.29.34
 
       - name: Restore release keystore
@@ -88,7 +84,7 @@ jobs:
           cd /tmp
 
           wget -q \
-            "https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip" \
+            https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip \
             -O commandlinetools.zip
 
           unzip -q commandlinetools.zip
@@ -104,11 +100,11 @@ jobs:
         run: |
           set -e
 
-          SDKMANAGER="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          yes | \
+          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" \
+            --licenses >/dev/null || true
 
-          yes | "$SDKMANAGER" --licenses >/dev/null || true
-
-          "$SDKMANAGER" \
+          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" \
             "platform-tools" \
             "platforms;android-35" \
             "build-tools;35.0.0" \
@@ -118,47 +114,64 @@ jobs:
         run: |
           set -e
 
-          echo "Java:"
-          java -version
+          echo "============================================================"
+          echo " ANDROID ENVIRONMENT CHECK"
+          echo "============================================================"
 
-          echo ""
-          echo "Python:"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+          echo "ANDROID_HOME=$ANDROID_HOME"
+
+          java -version
           python --version
 
-          echo ""
-          echo "Android SDK:"
-          ls -ld "$ANDROID_SDK_ROOT"
+          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" \
+            --version
 
           test -f \
-            "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt2"
+            "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt"
+
+          test -f \
+            "$ANDROID_SDK_ROOT/build-tools/35.0.0/aidl"
+
+          test -f \
+            "$ANDROID_SDK_ROOT/platform-tools/adb"
 
           test -d \
             "$ANDROID_SDK_ROOT/ndk/28.2.13676358"
 
-          echo ""
-          echo "Android environment OK."
+          echo "Android SDK/NDK verification successful."
 
       - name: Verify release signing
         run: |
           set -e
+
+          echo "============================================================"
+          echo " RELEASE SIGNING CHECK"
+          echo "============================================================"
 
           test -s "$P4A_RELEASE_KEYSTORE"
           test -n "$P4A_RELEASE_KEYALIAS"
           test -n "$P4A_RELEASE_KEYSTORE_PASSWD"
           test -n "$P4A_RELEASE_KEYALIAS_PASSWD"
 
-          echo "Release signing configuration OK."
+          echo "Release keystore found."
+          echo "Release signing configuration is ready."
 
-      - name: Verify application files
+      - name: Verify application icon
         run: |
           set -e
 
-          test -f main.py
+          echo "============================================================"
+          echo " ICON CHECK"
+          echo "============================================================"
+
           test -f icon.png
 
-          echo "Application files OK."
+          file icon.png
 
-      - name: Create experimental buildozer.spec
+          echo "icon.png found successfully."
+
+      - name: Create buildozer.spec
         run: |
           cat > buildozer.spec <<'EOF'
           [app]
@@ -206,59 +219,57 @@ jobs:
           warn_on_root = 1
           EOF
 
-      - name: Show configuration
+      - name: Show build configuration
         run: |
           echo "============================================================"
-          echo " EXPERIMENTAL DEVELOP APK"
+          echo " FINAL RELEASE APK CONFIGURATION"
           echo "============================================================"
 
-          echo "App: Habib Calculator"
+          echo "Application: Habib Calculator"
           echo "Version: 1.0.0"
           echo "Version Code: 1"
-          echo "Artifact: APK"
           echo "Package: org.habib.habibcalculator"
+          echo "Artifact: APK"
+          echo "Build: RELEASE"
           echo "p4a branch: develop"
           echo "Signed: YES"
 
           echo ""
+          echo "Application files:"
+
           ls -lh main.py icon.png
 
-      - name: Clean Buildozer
+          echo ""
+          echo "buildozer.spec:"
+
+          cat buildozer.spec
+
+      - name: Clean previous Buildozer files
         run: |
           rm -rf .buildozer
           rm -rf ~/.buildozer
           rm -rf bin
 
-          echo "Buildozer cleaned."
+          echo "Buildozer cache cleaned."
 
-      - name: Build experimental signed APK
+      - name: Build signed Release APK
         run: |
           set +e
 
           echo "============================================================"
-          echo " BUILDING EXPERIMENTAL DEVELOP APK"
+          echo " BUILDING SIGNED RELEASE APK"
           echo "============================================================"
 
-          buildozer -v android release > develop-build.log 2>&1
+          buildozer -v android release > build.log 2>&1
 
           BUILD_EXIT_CODE=$?
 
           echo ""
           echo "============================================================"
-          echo " IMPORTANT ERRORS"
+          echo " LAST 200 LINES OF BUILD LOG"
           echo "============================================================"
 
-          grep -n -E \
-            "FAILURE:|What went wrong:|Execution failed|Caused by:|ERROR|Exception|undefined symbol|linker command failed|ninja: build stopped" \
-            develop-build.log \
-            | tail -n 150 || true
-
-          echo ""
-          echo "============================================================"
-          echo " LAST 300 LINES"
-          echo "============================================================"
-
-          tail -n 300 develop-build.log
+          tail -n 200 build.log
 
           echo ""
           echo "============================================================"
@@ -269,21 +280,21 @@ jobs:
 
           exit $BUILD_EXIT_CODE
 
-      - name: Upload develop build log
+      - name: Upload full build log
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: experimental-develop-apk-build-log
-          path: develop-build.log
+          name: signed-release-build-log
+          path: build.log
           if-no-files-found: ignore
 
-      - name: Verify APK
+      - name: Verify final APK
         if: success()
         run: |
           set -e
 
           echo "============================================================"
-          echo " VERIFYING EXPERIMENTAL APK"
+          echo " VERIFYING FINAL RELEASE APK"
           echo "============================================================"
 
           APK_FILE=$(find bin -maxdepth 1 -type f -name "*.apk" | head -n 1)
@@ -293,29 +304,30 @@ jobs:
           test -s "$APK_FILE"
 
           echo ""
-          echo "FINAL EXPERIMENTAL APK:"
+          echo "FINAL APK:"
           ls -lh "$APK_FILE"
 
-      - name: Upload experimental APK
+      - name: Upload final APK
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: Habib-Calculator-1.0.0-develop-APK
+          name: Habib-Calculator-1.0.0-Signed-Release-APK
           path: bin/*.apk
           if-no-files-found: error
 
-      - name: Final success message
+      - name: Show final APK information
         if: success()
         run: |
           echo "============================================================"
-          echo " EXPERIMENTAL DEVELOP APK SUCCESSFULLY BUILT"
+          echo " SIGNED RELEASE APK BUILD SUCCESSFUL"
           echo "============================================================"
 
           echo ""
-          echo "App: Habib Calculator"
+          echo "Application: Habib Calculator"
           echo "Version: 1.0.0"
           echo "Version Code: 1"
-          echo "Build: DEVELOP"
+          echo "Package: org.habib.habibcalculator"
+          echo "Build: RELEASE"
           echo "Signed: YES"
           echo "Format: APK"
 
