@@ -1,0 +1,94 @@
+name: Test New Signing Key
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Check required secrets
+        env:
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          set -e
+
+          test -n "$KEY_ALIAS" || { echo "❌ KEY_ALIAS missing"; exit 1; }
+          test -n "$KEYSTORE_PASSWORD" || { echo "❌ KEYSTORE_PASSWORD missing"; exit 1; }
+          test -n "$KEY_PASSWORD" || { echo "❌ KEY_PASSWORD missing"; exit 1; }
+          test -n "$KEYSTORE_BASE64" || { echo "❌ KEYSTORE_BASE64 missing"; exit 1; }
+
+          echo "✅ All 4 secrets exist."
+
+      - name: Decode keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          set -e
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > habib-release.jks
+          test -s habib-release.jks
+          echo "✅ Keystore decoded successfully."
+
+      - name: Verify keystore and alias
+        env:
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          set -e
+
+          keytool -list \
+            -keystore habib-release.jks \
+            -storetype JKS \
+            -alias "$KEY_ALIAS" \
+            -storepass "$KEYSTORE_PASSWORD"
+
+          echo "✅ Keystore password is correct."
+          echo "✅ Alias exists."
+
+      - name: Verify private key password
+        env:
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -e
+
+          keytool -keypasswd \
+            -keystore habib-release.jks \
+            -storetype JKS \
+            -alias "$KEY_ALIAS" \
+            -storepass "$KEYSTORE_PASSWORD" \
+            -keypass "$KEY_PASSWORD" \
+            -new "$KEY_PASSWORD"
+
+          echo "✅ Private key password is correct."
+
+      - name: Verify certificate
+        env:
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          set -e
+
+          keytool -list -v \
+            -keystore habib-release.jks \
+            -storetype JKS \
+            -alias "$KEY_ALIAS" \
+            -storepass "$KEYSTORE_PASSWORD" > certificate.txt
+
+          grep -q "PrivateKeyEntry" certificate.txt
+
+          echo "✅ PrivateKeyEntry confirmed."
+          echo "================================"
+          echo "🎉 NEW SIGNING KEY IS VALID"
+          echo "================================"
