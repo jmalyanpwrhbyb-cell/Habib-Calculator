@@ -149,20 +149,60 @@ jobs:
               exit 1
             fi
 
-            echo "Current version information:"
-            grep -nE "versionName|versionCode" "$MANIFEST" || true
+            echo "Manifest before modification:"
+            grep -n "<manifest" "$MANIFEST" | head -n 1 || true
 
-            sed -i \
-              's/android:versionName="[^"]*"/android:versionName="1.0.0"/' \
-              "$MANIFEST"
+            python3 - <<'PY'
+          import re
 
-            sed -i \
-              's/android:versionCode="[0-9]*"/android:versionCode="1"/' \
-              "$MANIFEST"
+          path = "decoded-apk/AndroidManifest.xml"
+
+          with open(path, "r", encoding="utf-8") as f:
+              text = f.read()
+
+          manifest_match = re.search(r"<manifest\b[^>]*>", text)
+
+          if not manifest_match:
+              raise SystemExit("ERROR: <manifest> tag not found.")
+
+          tag = manifest_match.group(0)
+
+          if re.search(r'\bandroid:versionName="[^"]*"', tag):
+              tag = re.sub(
+                  r'\bandroid:versionName="[^"]*"',
+                  'android:versionName="1.0.0"',
+                  tag
+              )
+          else:
+              tag = tag[:-1] + ' android:versionName="1.0.0"'
+
+          if re.search(r'\bandroid:versionCode="[^"]*"', tag):
+              tag = re.sub(
+                  r'\bandroid:versionCode="[^"]*"',
+                  'android:versionCode="1"',
+                  tag
+              )
+          else:
+              tag = tag[:-1] + ' android:versionCode="1"'
+
+          text = text[:manifest_match.start()] + tag + text[manifest_match.end():]
+
+          with open(path, "w", encoding="utf-8") as f:
+              f.write(text)
+
+          print("Version successfully set:")
+          print("versionName = 1.0.0")
+          print("versionCode = 1")
+          PY
 
             echo ""
-            echo "New version information:"
-            grep -nE "versionName|versionCode" "$MANIFEST" || true
+            echo "Manifest after modification:"
+            grep -n "<manifest" "$MANIFEST" | head -n 1
+
+            grep -q 'android:versionName="1.0.0"' "$MANIFEST"
+            grep -q 'android:versionCode="1"' "$MANIFEST"
+
+            echo "Manifest version check passed."
 
           } 2>&1 | tee -a release.log
 
