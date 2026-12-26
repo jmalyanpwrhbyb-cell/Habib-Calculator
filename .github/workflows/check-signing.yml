@@ -1,0 +1,219 @@
+name: Check Signing Secrets
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check-signing:
+    runs-on: ubuntu-22.04
+
+    steps:
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Check required secrets
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          set -e
+
+          echo "============================================================"
+          echo " HABIB CALCULATOR SIGNING CHECK"
+          echo "============================================================"
+
+          FAILED=0
+
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "❌ KEYSTORE_BASE64 is EMPTY"
+            FAILED=1
+          else
+            echo "✅ KEYSTORE_BASE64 exists"
+          fi
+
+          if [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "❌ KEYSTORE_PASSWORD is EMPTY"
+            FAILED=1
+          else
+            echo "✅ KEYSTORE_PASSWORD exists"
+          fi
+
+          if [ -z "$KEY_PASSWORD" ]; then
+            echo "❌ KEY_PASSWORD is EMPTY"
+            FAILED=1
+          else
+            echo "✅ KEY_PASSWORD exists"
+          fi
+
+          if [ -z "$KEY_ALIAS" ]; then
+            echo "❌ KEY_ALIAS is EMPTY"
+            FAILED=1
+          else
+            echo "✅ KEY_ALIAS exists"
+          fi
+
+          if [ "$FAILED" -ne 0 ]; then
+            echo ""
+            echo "❌ One or more required secrets are missing."
+            exit 1
+          fi
+
+          echo ""
+          echo "All required secrets exist."
+
+      - name: Decode keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          set -e
+
+          echo ""
+          echo "============================================================"
+          echo " STEP 1 - DECODE KEYSTORE"
+          echo "============================================================"
+
+          printf '%s' "$KEYSTORE_BASE64" \
+            | base64 --decode \
+            > habib-release.jks
+
+          if [ ! -s habib-release.jks ]; then
+            echo "❌ Keystore file is empty."
+            exit 1
+          fi
+
+          echo "✅ Keystore decoded successfully."
+
+          ls -lh habib-release.jks
+
+      - name: Detect keystore type and aliases
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          set -e
+
+          echo ""
+          echo "============================================================"
+          echo " STEP 2 - CHECK KEYSTORE PASSWORD"
+          echo "============================================================"
+
+          if keytool \
+            -list \
+            -keystore habib-release.jks \
+            -storepass "$KEYSTORE_PASSWORD" \
+            > keystore-list.txt 2> keystore-error.txt
+          then
+            echo "✅ KEYSTORE_PASSWORD is correct."
+          else
+            echo "❌ KEYSTORE_PASSWORD is NOT correct"
+            echo ""
+            echo "Original keytool error:"
+            cat keystore-error.txt
+            exit 10
+          fi
+
+          echo ""
+          echo "Keystore information:"
+          cat keystore-list.txt
+
+      - name: Check alias
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          set -e
+
+          echo ""
+          echo "============================================================"
+          echo " STEP 3 - CHECK KEY ALIAS"
+          echo "============================================================"
+
+          if keytool \
+            -list \
+            -keystore habib-release.jks \
+            -storepass "$KEYSTORE_PASSWORD" \
+            -alias "$KEY_ALIAS" \
+            > alias-info.txt 2> alias-error.txt
+          then
+            echo "✅ KEY_ALIAS exists in this keystore."
+            echo ""
+            cat alias-info.txt
+          else
+            echo "❌ KEY_ALIAS does NOT exist in this keystore."
+            echo ""
+            echo "Available aliases:"
+            keytool \
+              -list \
+              -keystore habib-release.jks \
+              -storepass "$KEYSTORE_PASSWORD" \
+              | grep -E "PrivateKeyEntry|trustedCertEntry|SecretKeyEntry" || true
+
+            echo ""
+            echo "Original error:"
+            cat alias-error.txt
+
+            exit 11
+          fi
+
+      - name: Check private key password
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          set -e
+
+          echo ""
+          echo "============================================================"
+          echo " STEP 4 - CHECK PRIVATE KEY PASSWORD"
+          echo "============================================================"
+
+          if keytool \
+            -keypasswd \
+            -alias "$KEY_ALIAS" \
+            -keystore habib-release.jks \
+            -storepass "$KEYSTORE_PASSWORD" \
+            -keypass "$KEY_PASSWORD" \
+            -new "$KEY_PASSWORD" \
+            -J-Duser.language=en \
+            -J-Duser.country=US \
+            > keypass-output.txt 2> keypass-error.txt
+          then
+            echo "⚠️ KEY_PASSWORD appears valid."
+            echo ""
+            echo "The command accepted the private-key password."
+          else
+            echo "❌ KEY_PASSWORD is NOT valid for this alias."
+            echo ""
+            cat keypass-error.txt
+            exit 12
+          fi
+
+      - name: Final result
+        if: always()
+        run: |
+          echo ""
+          echo "============================================================"
+          echo " FINAL RESULT"
+          echo "============================================================"
+
+          if [ "${{ job.status }}" = "success" ]; then
+            echo "✅ ALL SIGNING SETTINGS PASSED"
+            echo ""
+            echo "The keystore, password, alias and private-key password"
+            echo "are compatible."
+          else
+            echo "❌ SIGNING CONFIGURATION FAILED"
+            echo ""
+            echo "Read the failed STEP above."
+          fi
+
+          echo "============================================================"
