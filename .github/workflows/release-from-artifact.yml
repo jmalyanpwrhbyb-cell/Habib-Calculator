@@ -23,6 +23,7 @@ jobs:
           echo " VERSION CODE: 1" | tee -a release.log
           echo "============================================================" | tee -a release.log
 
+
       - name: Download existing APK
         uses: actions/download-artifact@v4
         with:
@@ -31,6 +32,7 @@ jobs:
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
           run-id: 51557906055
+
 
       - name: Find APK
         id: find_apk
@@ -56,11 +58,13 @@ jobs:
 
           } 2>&1 | tee -a release.log
 
+
       - name: Setup Java
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
+
 
       - name: Prepare Android SDK
         run: |
@@ -99,6 +103,7 @@ jobs:
 
           } 2>&1 | tee -a release.log
 
+
       - name: Download Apktool
         run: |
           set -e
@@ -117,6 +122,7 @@ jobs:
 
           } 2>&1 | tee -a release.log
 
+
       - name: Decode APK
         run: |
           set -e
@@ -133,6 +139,7 @@ jobs:
             echo "APK decoded successfully."
 
           } 2>&1 | tee -a release.log
+
 
       - name: Set version 1.0.0
         run: |
@@ -160,32 +167,45 @@ jobs:
           with open(path, "r", encoding="utf-8") as f:
               text = f.read()
 
-          manifest_match = re.search(r"<manifest\b[^>]*>", text)
+          match = re.search(r"<manifest\b[^>]*>", text)
 
-          if not manifest_match:
+          if not match:
               raise SystemExit("ERROR: <manifest> tag not found.")
 
-          tag = manifest_match.group(0)
+          tag = match.group(0)
 
-          if re.search(r'\bandroid:versionName="[^"]*"', tag):
-              tag = re.sub(
-                  r'\bandroid:versionName="[^"]*"',
-                  'android:versionName="1.0.0"',
-                  tag
+          # Remove existing version attributes if present
+          tag = re.sub(
+              r'\s+android:versionName="[^"]*"',
+              '',
+              tag
+          )
+
+          tag = re.sub(
+              r'\s+android:versionCode="[^"]*"',
+              '',
+              tag
+          )
+
+          # Add the correct version attributes
+          if tag.endswith("/>"):
+              tag = (
+                  tag[:-2].rstrip()
+                  + ' android:versionName="1.0.0"'
+                  + ' android:versionCode="1"/>'
               )
           else:
-              tag = tag[:-1] + ' android:versionName="1.0.0"'
-
-          if re.search(r'\bandroid:versionCode="[^"]*"', tag):
-              tag = re.sub(
-                  r'\bandroid:versionCode="[^"]*"',
-                  'android:versionCode="1"',
-                  tag
+              tag = (
+                  tag[:-1].rstrip()
+                  + ' android:versionName="1.0.0"'
+                  + ' android:versionCode="1">'
               )
-          else:
-              tag = tag[:-1] + ' android:versionCode="1"'
 
-          text = text[:manifest_match.start()] + tag + text[manifest_match.end():]
+          text = (
+              text[:match.start()]
+              + tag
+              + text[match.end():]
+          )
 
           with open(path, "w", encoding="utf-8") as f:
               f.write(text)
@@ -202,9 +222,23 @@ jobs:
             grep -q 'android:versionName="1.0.0"' "$MANIFEST"
             grep -q 'android:versionCode="1"' "$MANIFEST"
 
+            if grep -q \
+              'android:versionName="1.0.0" android:versionCode="1"' \
+              "$MANIFEST"; then
+
+              echo "Manifest version syntax check passed."
+
+            else
+
+              echo "ERROR: Version attributes are malformed."
+              exit 1
+
+            fi
+
             echo "Manifest version check passed."
 
           } 2>&1 | tee -a release.log
+
 
       - name: Rebuild APK
         run: |
@@ -225,6 +259,7 @@ jobs:
             echo "APK rebuilt successfully."
 
           } 2>&1 | tee -a release.log
+
 
       - name: Decode release keystore
         env:
@@ -254,6 +289,7 @@ jobs:
 
           } 2>&1 | tee -a release.log
 
+
       - name: Zipalign APK
         run: |
           set -e
@@ -275,6 +311,7 @@ jobs:
             echo "Zipalign successful."
 
           } 2>&1 | tee -a release.log
+
 
       - name: Sign Release APK
         env:
@@ -317,6 +354,7 @@ jobs:
 
           } 2>&1 | tee -a release.log
 
+
       - name: Verify signature
         run: |
           set -e
@@ -334,6 +372,7 @@ jobs:
 
           } 2>&1 | tee -a release.log
 
+
       - name: Verify final version
         run: |
           set -e
@@ -342,29 +381,31 @@ jobs:
           {
             echo "[STEP] Verify final APK version"
 
-            "$BUILD_TOOLS/aapt" \
-              dump badging \
-              habib-calculator-release.apk
+            BADGING="$("$BUILD_TOOLS/aapt" dump badging habib-calculator-release.apk)"
+
+            echo "$BADGING"
 
             echo ""
             echo "Checking versionName..."
 
-            "$BUILD_TOOLS/aapt" \
-              dump badging \
-              habib-calculator-release.apk \
-              | grep "versionName='1.0.0'"
+            echo "$BADGING" \
+              | grep -q "versionName='1.0.0'"
 
+            echo "versionName = 1.0.0 ✓"
+
+            echo ""
             echo "Checking versionCode..."
 
-            "$BUILD_TOOLS/aapt" \
-              dump badging \
-              habib-calculator-release.apk \
-              | grep "versionCode='1'"
+            echo "$BADGING" \
+              | grep -q "versionCode='1'"
+
+            echo "versionCode = 1 ✓"
 
             echo ""
             echo "VERSION CHECK PASSED."
 
           } 2>&1 | tee -a release.log
+
 
       - name: Show last 400 log lines
         if: always()
@@ -380,6 +421,7 @@ jobs:
             echo "release.log does not exist."
           fi
 
+
       - name: Upload full release log
         if: always()
         uses: actions/upload-artifact@v4
@@ -388,6 +430,7 @@ jobs:
           path: release.log
           if-no-files-found: ignore
 
+
       - name: Upload final Release APK
         if: success()
         uses: actions/upload-artifact@v4
@@ -395,6 +438,7 @@ jobs:
           name: habib-calculator-release-1.0.0
           path: habib-calculator-release.apk
           if-no-files-found: error
+
 
       - name: Final result
         if: always()
